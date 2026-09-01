@@ -1,4 +1,6 @@
-FROM python:3.12-slim
+# Pinned to bookworm: python:3.12-slim now tracks Debian 13 (trixie), which
+# dropped libgl1-mesa-glx and renamed the glib runtime — keep a stable base.
+FROM python:3.12-slim-bookworm
 
 ENV PYTHONUNBUFFERED=1 \
     DEBIAN_FRONTEND=noninteractive \
@@ -6,12 +8,13 @@ ENV PYTHONUNBUFFERED=1 \
 
 WORKDIR /app
 
-RUN apt-get update && apt-get install -y --no-install-recommends \
+# libgl1 + libglib2.0-0 are what opencv-python-headless actually needs at runtime.
+RUN apt-get update -o Acquire::Retries=3 && apt-get install -y --no-install-recommends \
     build-essential \
     tesseract-ocr \
     tesseract-ocr-eng \
     poppler-utils \
-    libgl1-mesa-glx \
+    libgl1 \
     libglib2.0-0 \
     && rm -rf /var/lib/apt/lists/*
 
@@ -26,17 +29,7 @@ RUN pip install --no-cache-dir -r requirements.txt
 # first (data/local_models/<safe_name>), so startup skips the download entirely.
 ARG EMBEDDING_MODEL=BAAI/bge-large-en-v1.5
 ENV EMBEDDING_MODEL=${EMBEDDING_MODEL}
-RUN python - <<'PY'
-import os
-from sentence_transformers import SentenceTransformer, CrossEncoder
-name = os.environ["EMBEDDING_MODEL"]
-safe = name.replace("/", "_").replace("-", "_")
-dest = os.path.join("/app", "data", "local_models", safe)
-os.makedirs(dest, exist_ok=True)
-SentenceTransformer(name, device="cpu").save(dest)
-CrossEncoder("cross-encoder/ms-marco-MiniLM-L-6-v2", device="cpu")
-print("baked:", dest)
-PY
+RUN python -c "import os; from sentence_transformers import SentenceTransformer, CrossEncoder; n=os.environ['EMBEDDING_MODEL']; d=os.path.join('/app','data','local_models', n.replace('/','_').replace('-','_')); os.makedirs(d, exist_ok=True); SentenceTransformer(n, device='cpu').save(d); CrossEncoder('cross-encoder/ms-marco-MiniLM-L-6-v2', device='cpu'); print('baked', d)"
 
 COPY . .
 
