@@ -26,11 +26,17 @@ cd api-gateway && npm install && npm run dev
 cd frontend && npm install && npm run dev
 ```
 
-## Docker
+## Docker (local dev)
 
 ```bash
 docker compose up --build
 ```
+
+## Deployment
+
+Auto-deploys to the on-prem LAN server `192.168.1.23` on every push to `main`,
+via a GitHub Actions self-hosted runner + `docker compose -f docker-compose.onprem.yml`.
+LAN-only, no public URL. See [`docs/DEPLOY_ONPREM.md`](./docs/DEPLOY_ONPREM.md).
 
 ## Data flow
 

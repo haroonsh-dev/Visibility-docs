@@ -18,7 +18,25 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
-RUN python -c "from sentence_transformers import SentenceTransformer; SentenceTransformer('all-MiniLM-L6-v2')"
+# Bake the production models into the image so container start needs no network
+# and no multi-GB first-boot download over a thin uplink:
+#   - BAAI/bge-large-en-v1.5  (1024-dim embeddings — matches the Pinecone index)
+#   - cross-encoder/ms-marco-MiniLM-L-6-v2  (RAG reranker)
+# The embedding model is saved to the exact path embedding_service.py looks for
+# first (data/local_models/<safe_name>), so startup skips the download entirely.
+ARG EMBEDDING_MODEL=BAAI/bge-large-en-v1.5
+ENV EMBEDDING_MODEL=${EMBEDDING_MODEL}
+RUN python - <<'PY'
+import os
+from sentence_transformers import SentenceTransformer, CrossEncoder
+name = os.environ["EMBEDDING_MODEL"]
+safe = name.replace("/", "_").replace("-", "_")
+dest = os.path.join("/app", "data", "local_models", safe)
+os.makedirs(dest, exist_ok=True)
+SentenceTransformer(name, device="cpu").save(dest)
+CrossEncoder("cross-encoder/ms-marco-MiniLM-L-6-v2", device="cpu")
+print("baked:", dest)
+PY
 
 COPY . .
 
