@@ -19,7 +19,10 @@ concurrency:
 jobs:
   deploy:
     runs-on: [self-hosted, linux, visibility-docs]
-    timeout-minutes: 60
+    # Generous: the box is shared with heavy ML stacks and has a thin uplink, so
+    # the first build (PyTorch + baking the 1024-dim model) can take hours.
+    # Cached rebuilds afterwards are minutes.
+    timeout-minutes: 300
 
     env:
       APP_DIR: /home/voisibilitybots/apps/visibility-docs
@@ -88,13 +91,13 @@ jobs:
           set -euo pipefail
           for svc in ai-backend api-gateway frontend; do
             ok=0
-            for a in 1 2 3 4 5 6; do
+            for a in $(seq 1 12); do
               if $COMPOSE build "$svc"; then ok=1; break; fi
-              echo "::warning::build of $svc attempt $a failed; retrying in 45s"
+              echo "::warning::build of $svc attempt $a failed; retrying in 45s (cache mounts keep partial downloads)"
               sleep 45
             done
             if [ "$ok" -ne 1 ]; then
-              echo "::error::build of $svc did not complete after 6 attempts"
+              echo "::error::build of $svc did not complete after 12 attempts"
               exit 1
             fi
           done
