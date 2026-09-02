@@ -72,19 +72,29 @@ jobs:
           done
           [ "$missing" -eq 0 ]
 
+      - name: Pre-pull base images (box DNS/uplink is flaky)
+        run: |
+          set -uo pipefail
+          for img in python:3.12-slim-bookworm node:20-alpine mongo:8; do
+            for a in $(seq 1 20); do
+              docker pull "$img" && break
+              echo "::warning::pull $img attempt $a failed; retrying in 20s"; sleep 20
+            done
+          done
+
       - name: Build images (sequential — the box is RAM-constrained)
         working-directory: ${{ env.APP_DIR }}
         run: |
           set -euo pipefail
           for svc in ai-backend api-gateway frontend; do
             ok=0
-            for a in 1 2 3; do
+            for a in 1 2 3 4 5 6; do
               if $COMPOSE build "$svc"; then ok=1; break; fi
-              echo "::warning::build of $svc attempt $a failed; retrying in 30s"
-              sleep 30
+              echo "::warning::build of $svc attempt $a failed; retrying in 45s"
+              sleep 45
             done
             if [ "$ok" -ne 1 ]; then
-              echo "::error::build of $svc did not complete after 3 attempts"
+              echo "::error::build of $svc did not complete after 6 attempts"
               exit 1
             fi
           done
