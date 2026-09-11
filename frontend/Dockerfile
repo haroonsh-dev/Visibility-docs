@@ -7,6 +7,8 @@ WORKDIR /app
 # /api/* to DOCS_API_PROXY_TARGET at runtime (see next.config.ts).
 ARG NEXT_PUBLIC_API_URL=/api
 ENV NEXT_PUBLIC_API_URL=${NEXT_PUBLIC_API_URL}
+ARG DOCS_API_PROXY_TARGET=http://localhost:5100
+ENV DOCS_API_PROXY_TARGET=${DOCS_API_PROXY_TARGET}
 
 COPY package*.json ./
 # Cache mount so a retry on the flaky uplink resumes from downloaded tarballs.
