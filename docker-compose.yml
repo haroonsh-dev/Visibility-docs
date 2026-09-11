@@ -6,7 +6,7 @@ services:
       context: ./ai-backend
       dockerfile: Dockerfile
     ports:
-      - "8000:8000"
+      - "28001:8000"
     volumes:
       - ./ai-backend/uploads:/app/uploads
       - ./ai-backend/processed:/app/processed
@@ -25,7 +25,7 @@ services:
     environment:
       - PORT=5100
       - MONGO_URI=mongodb://host.docker.internal:27017/visibility_docs_ai
-      - FRONTEND_URL=http://localhost:3124
+      - FRONTEND_URL=http://192.168.1.23:13001
       - AI_SERVICE_URL=http://ai-backend:8000
       - AI_SERVICE_ENABLED=true
     depends_on:
@@ -37,10 +37,10 @@ services:
       context: ./frontend
       dockerfile: Dockerfile
     ports:
-      - "3124:3124"
+      - "13001:3124"
     environment:
       - PORT=3124
-      - NEXT_PUBLIC_API_URL=http://localhost:5100/api
+      - NEXT_PUBLIC_API_URL=http://192.168.1.23:5100/api
     depends_on:
       - api-gateway
     restart: unless-stopped
