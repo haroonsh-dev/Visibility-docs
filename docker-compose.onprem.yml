@@ -1,17 +1,3 @@
-# ==============================================================================
-# On-prem LAN deployment (192.168.1.23) — used by .github/workflows/deploy-onprem.yml
-#
-#   docker compose -f docker-compose.onprem.yml up -d --build
-#
-# This is a STANDALONE compose file (do not layer it over docker-compose.yml,
-# which is the local-dev file). Runtime config comes from files that live only
-# on the server and are never committed:
-#   <app>/.env                 - compose variable substitution (Mongo creds, LAN IP)
-#   <app>/api-gateway/.env     - JWT + internal service key
-#   <app>/ai-backend/.env      - Supabase / Groq / Pinecone / SMTP + secrets
-# See docs/DEPLOY_ONPREM.md.
-# ==============================================================================
-
 name: visibility-docs
 
 services:
@@ -21,6 +7,7 @@ services:
     environment:
       MONGO_INITDB_ROOT_USERNAME: ${MONGO_ROOT_USER:-docsadmin}
       MONGO_INITDB_ROOT_PASSWORD: ${MONGO_ROOT_PASSWORD:?set MONGO_ROOT_PASSWORD in ./.env}
+      GLIBC_TUNABLES: glibc.pthread.rseq=1
     volumes:
       - docs_mongo_data:/data/db
     # No host port — only the api-gateway container reaches it over the compose network.
