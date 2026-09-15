@@ -304,7 +304,11 @@ export const setPrimaryProvider = async (req: Request, res: Response, next: Next
 export const getFinanceSettings = async (req: Request, res: Response, next: NextFunction) => {
     try {
         const orgId = requireOrg(req);
-        if (!orgId) {
+        // Match listApiKeys/getProviderConfig: a superAdmin has no organizationId
+        // by design (org-agnostic), so don't 400 the whole settings page for them —
+        // just hand back empty/default finance settings. getOrgFinanceSettings
+        // already returns {} for a null org.
+        if (!orgId && req.user.role !== 'superAdmin') {
             return res.status(400).json({ success: false, message: 'organizationId required' });
         }
         const settings = await getOrgFinanceSettings(orgId);
