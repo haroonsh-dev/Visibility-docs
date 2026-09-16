@@ -380,6 +380,13 @@ export async function tryAgentChatVisual(params: {
     focusDocumentIds?: string[];
     sessionId?: string;
 }): Promise<AgentChatVisualResult> {
+    const wantsViz =
+        wantsVisualization(params.question) ||
+        wantsAgentAnalyticsVisual(params.question, params.phase3Agent);
+    if (!wantsViz) {
+        return { handled: false };
+    }
+
     // Charts only when the question is analytics-related — not explain/overview asks
     if (wantsAgentAnalyticsVisual(params.question, params.phase3Agent)) {
         const dyn = await runDynamicAnalytics({

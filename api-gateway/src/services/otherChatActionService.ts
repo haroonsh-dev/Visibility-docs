@@ -138,11 +138,7 @@ export async function tryOtherDocumentExplainCommand(opts: {
 
     const snapshots = await loadOtherSnapshots(opts.user, { documentIds: opts.documentIds });
     if (!snapshots.length) {
-        return {
-            handled: true,
-            answer: 'No documents in scope. Select files in Document scope, then ask again.',
-            citations: [],
-        };
+        return { handled: false };
     }
 
     let targets = snapshots;

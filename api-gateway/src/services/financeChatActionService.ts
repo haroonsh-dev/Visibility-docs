@@ -33,6 +33,7 @@ import { requireAllowedAgent } from './planService';
 import logger from '../utils/logger';
 import { generateComplianceReportPdf } from './aiServiceClient';
 import { getOrgFinanceSettings } from './orgFinanceSettingsService';
+import { canonicalizePartyName } from './financePartyNormalize';
 import { wantsAgentAnalyticsVisual, wantsAgentTextOnlyExplain } from './agentAnalyticsPolicy';
 import {
     cleanAgentMarkdown,
@@ -975,6 +976,23 @@ export function detectFinanceSpreadsheetTotalAsk(question: string, phase3Agent?:
     if (/\bin pkr\b/.test(q) && /\b(total|sum|amount|invoice|vendor|client)\b/.test(q)) {
         return true;
     }
+    if (
+        /\b(only\s+names?|names?\s+only|names\s+of\s+all\s+only\s+names|(vendor|client)s?\s+names?\s+only|without\s+amounts?|no\s+amounts?|names\s+all|list\s+names\s+all)\b/.test(
+            q
+        ) ||
+        (/\b(vendor|client)s?\s+names?\b/.test(q) && /\bonly\b/.test(q))
+    ) {
+        return true;
+    }
+    if (
+        /\b(highest|top|lowest|maximum|minimum|max|min|largest|smallest)\b/.test(q) &&
+        /\b(client|vendor|customer|supplier)\b/.test(q)
+    ) {
+        return true;
+    }
+    if (/\b(vendor|client|customer|supplier)\s+(amount|price|total)\b/.test(q)) {
+        return true;
+    }
     return false;
 }
 
@@ -1060,7 +1078,82 @@ function totalsAskFocus(question: string): {
     };
 }
 
-function buildComputedFinanceTotalsAnswer(
+function findMentionedPartyInQuestion(
+    records: FinanceRecord[],
+    question: string
+): { name: string; role: 'vendor' | 'client' | 'either'; matchedRecords: FinanceRecord[] } | null {
+    const q = question.toLowerCase().trim();
+    const wantVendor = /\b(vendors?|suppliers?|seller)\b/i.test(q);
+    const wantClient = /\b(clients?|customers?|buyer)\b/i.test(q);
+
+    const vendorMap = new Map<string, FinanceRecord[]>();
+    const clientMap = new Map<string, FinanceRecord[]>();
+
+    for (const r of records) {
+        if (r.vendor && !/^unknown/i.test(r.vendor)) {
+            const v = r.vendor.trim();
+            if (!vendorMap.has(v)) vendorMap.set(v, []);
+            vendorMap.get(v)!.push(r);
+        }
+        if (r.client && !/^unknown/i.test(r.client)) {
+            const c = r.client.trim();
+            if (!clientMap.has(c)) clientMap.set(c, []);
+            clientMap.get(c)!.push(r);
+        }
+    }
+
+    const partyMatches = (party: string): boolean => {
+        const canonical = canonicalizePartyName(party);
+        if (canonical.length >= 3 && q.includes(canonical)) return true;
+        const tokens = canonical.split(/\s+/).filter((t) => t.length >= 3);
+        if (tokens.length >= 2 && tokens.every((t) => q.includes(t))) return true;
+        for (const t of tokens) {
+            if (t.length >= 4 && ['bata', 'fatima', 'fertilizer', 'lahore'].includes(t) && q.includes(t)) {
+                return true;
+            }
+        }
+        return false;
+    };
+
+    // If query specifically asks for vendor:
+    if (wantVendor && !wantClient) {
+        for (const [vendor, recs] of vendorMap.entries()) {
+            if (partyMatches(vendor)) {
+                return { name: vendor, role: 'vendor', matchedRecords: recs };
+            }
+        }
+    }
+
+    // If query specifically asks for client:
+    if (wantClient && !wantVendor) {
+        for (const [client, recs] of clientMap.entries()) {
+            if (partyMatches(client)) {
+                return { name: client, role: 'client', matchedRecords: recs };
+            }
+        }
+    }
+
+    // Otherwise (general total for party or role not exclusive):
+    for (const [vendor, recs] of vendorMap.entries()) {
+        if (partyMatches(vendor)) {
+            const clientRecs = clientMap.get(vendor) || [];
+            const combined = [...new Set([...recs, ...clientRecs])];
+            return { name: vendor, role: 'either', matchedRecords: combined };
+        }
+    }
+
+    for (const [client, recs] of clientMap.entries()) {
+        if (partyMatches(client)) {
+            const vendorRecs = vendorMap.get(client) || [];
+            const combined = [...new Set([...recs, ...vendorRecs])];
+            return { name: client, role: 'either', matchedRecords: combined };
+        }
+    }
+
+    return null;
+}
+
+export function buildComputedFinanceTotalsAnswer(
     records: FinanceRecord[],
     sourceLabel: string,
     question = ''
@@ -1072,6 +1165,182 @@ function buildComputedFinanceTotalsAnswer(
     }
 
     const currency = rows[0]?.currency || 'PKR';
+    const q = question.toLowerCase().trim();
+
+    // 1. Highest / lowest entity check (e.g. "give me highest client amount only name")
+    const isHighest = /\b(highest|top|max|maximum|largest|most)\b/i.test(q);
+    const isLowest = /\b(lowest|min|minimum|least|smallest)\b/i.test(q);
+    if (isHighest || isLowest) {
+        const wantClients = /\b(clients?|customers?)\b/i.test(q);
+        const wantVendors = /\b(vendors?|suppliers?)\b/i.test(q);
+        const onlyName = /\b(only\s+name|name\s+only|just\s+the\s+name)\b/i.test(q);
+
+        const byClient = new Map<string, number>();
+        const byVendor = new Map<string, number>();
+        for (const r of rows) {
+            const v = r.vendor.trim();
+            if (v && !/^unknown/i.test(v)) {
+                byVendor.set(v, (byVendor.get(v) || 0) + r.total);
+            }
+            const c = r.client.trim();
+            if (c && !/^unknown/i.test(c)) {
+                byClient.set(c, (byClient.get(c) || 0) + r.total);
+            }
+        }
+
+        if (wantClients && byClient.size > 0) {
+            const sorted = [...byClient.entries()].sort((a, b) =>
+                isHighest ? b[1] - a[1] : a[1] - b[1]
+            );
+            const [topClient, topAmount] = sorted[0];
+            if (onlyName) {
+                return cleanAgentMarkdown(
+                    `**${topClient}** (Total: **${formatMoney(topAmount, currency)}**)`
+                );
+            }
+            return cleanAgentMarkdown(
+                `The client with the ${isHighest ? 'highest' : 'lowest'} amount is **${topClient}** with a total of **${formatMoney(topAmount, currency)}**.`
+            );
+        }
+
+        if (wantVendors && byVendor.size > 0) {
+            const sorted = [...byVendor.entries()].sort((a, b) =>
+                isHighest ? b[1] - a[1] : a[1] - b[1]
+            );
+            const [topVendor, topAmount] = sorted[0];
+            if (onlyName) {
+                return cleanAgentMarkdown(
+                    `**${topVendor}** (Total: **${formatMoney(topAmount, currency)}**)`
+                );
+            }
+            return cleanAgentMarkdown(
+                `The vendor with the ${isHighest ? 'highest' : 'lowest'} amount is **${topVendor}** with a total of **${formatMoney(topAmount, currency)}**.`
+            );
+        }
+
+        const allEntities = new Map<string, number>();
+        for (const [v, tot] of byVendor.entries()) allEntities.set(v, (allEntities.get(v) || 0) + tot);
+        for (const [c, tot] of byClient.entries()) allEntities.set(c, (allEntities.get(c) || 0) + tot);
+        if (allEntities.size > 0) {
+            const sorted = [...allEntities.entries()].sort((a, b) =>
+                isHighest ? b[1] - a[1] : a[1] - b[1]
+            );
+            const [topEntity, topAmount] = sorted[0];
+            if (onlyName) {
+                return cleanAgentMarkdown(
+                    `**${topEntity}** (Total: **${formatMoney(topAmount, currency)}**)`
+                );
+            }
+            return cleanAgentMarkdown(
+                `The party with the ${isHighest ? 'highest' : 'lowest'} amount is **${topEntity}** with a total of **${formatMoney(topAmount, currency)}**.`
+            );
+        }
+    }
+
+    // 2. Specific vendor or client mentioned in the query
+    const mentionedParty = findMentionedPartyInQuestion(rows, question);
+    if (mentionedParty) {
+        const pRows = mentionedParty.matchedRecords.filter(
+            (r) => r.recordKind !== 'payment' && r.total > 0
+        );
+        const partyTotal = pRows.reduce((s, r) => s + r.total, 0);
+        const partyCurr = pRows[0]?.currency || currency;
+        const partyCurrLabel = formatMoney(partyTotal, partyCurr);
+
+        const onlyAmount =
+            /\b(only\s+amount|amount\s+only|only\s+price|price\s+only|just\s+the\s+amount)\b/i.test(
+                q
+            );
+        if (onlyAmount) {
+            return cleanAgentMarkdown(
+                `**${partyCurrLabel}** (${mentionedParty.name}, across **${pRows.length}** invoice(s))`
+            );
+        }
+
+        const roleLabel =
+            mentionedParty.role === 'vendor'
+                ? 'vendor '
+                : mentionedParty.role === 'client'
+                ? 'client '
+                : '';
+        const partyLead = `The total amount for ${roleLabel}**${mentionedParty.name}** in ${sourceLabel} is **${partyCurrLabel}** across **${pRows.length}** invoice row(s).`;
+        const lines: string[] = [partyLead];
+
+        if (pRows.length === 1) {
+            const r = pRows[0];
+            const status = formatStatusLabel(r.paymentStatus || 'Unknown');
+            lines.push(
+                '',
+                `- **Status:** ${status}`,
+                `- **Invoice Number:** ${r.invoiceNumber || 'N/A'}`,
+                r.invoiceDate ? `- **Invoice Date:** ${formatDate(r.invoiceDate)}` : '',
+                r.dueDate ? `- **Due Date:** ${formatDate(r.dueDate)}` : ''
+            );
+        } else if (pRows.length > 1 && pRows.length <= 15) {
+            lines.push('', '**Invoice breakdown:**', '');
+            const itemRows = pRows.map((r) => [
+                r.invoiceNumber || r.filename,
+                formatStatusLabel(r.paymentStatus || 'Unknown'),
+                formatMoney(r.total, r.currency || partyCurr),
+            ] as [string, string, string]);
+            lines.push(
+                `| Invoice / File | Status | Amount |`,
+                `| --- | --- | ---: |`,
+                ...itemRows.map(([f, s, a]) => `| ${f} | ${s} | ${a} |`)
+            );
+        }
+
+        return cleanAgentMarkdown(lines.filter(Boolean).join('\n'));
+    }
+
+    // 3. "Names only" / "only names" / "without amounts" request
+    const namesOnly =
+        /\b(only\s+names?|names?\s+only|names\s+of\s+all\s+only\s+names|only\s+(the\s+)?(vendor|client)s?\s+names?|(vendor|client)s?\s+names?\s+only|without\s+amounts?|no\s+amounts?|names\s+all|list\s+names\s+all)\b/i.test(
+            q
+        ) ||
+        (/\b(vendor|client)s?\s+names?\b/i.test(q) && /\bonly\b/i.test(q)) ||
+        (q.includes('names only') || q.includes('only names'));
+
+    if (namesOnly) {
+        const wantVendors = /\b(vendors?|suppliers?)\b/i.test(q);
+        const wantClients = /\b(clients?|customers?)\b/i.test(q);
+
+        const uniqueVendors = [
+            ...new Set(
+                rows
+                    .map((r) => r.vendor.trim())
+                    .filter((v) => v && !/^unknown/i.test(v))
+            ),
+        ].sort();
+
+        const uniqueClients = [
+            ...new Set(
+                rows
+                    .map((r) => r.client.trim())
+                    .filter((c) => c && !/^unknown/i.test(c))
+            ),
+        ].sort();
+
+        const parts: string[] = [];
+        if (wantVendors || (!wantVendors && !wantClients)) {
+            parts.push(
+                `### Vendor Names (${uniqueVendors.length} found)`,
+                '',
+                ...uniqueVendors.map((v) => `- ${v}`)
+            );
+        }
+        if (wantClients || (!wantVendors && !wantClients)) {
+            if (parts.length) parts.push('');
+            parts.push(
+                `### Client Names (${uniqueClients.length} found)`,
+                '',
+                ...uniqueClients.map((c) => `- ${c}`)
+            );
+        }
+        return cleanAgentMarkdown(parts.join('\n'));
+    }
+
+    // 4. Default: User asked for the grand total across the whole spreadsheet / scoped library
     const grand = rows.reduce((s, r) => s + r.total, 0);
     const grandLabel = formatMoney(grand, currency);
     const focus = totalsAskFocus(question);

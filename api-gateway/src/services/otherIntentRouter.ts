@@ -42,7 +42,7 @@ export async function tryOtherDynamicAgent(opts: {
 }): Promise<OtherDynamicResult> {
     const { user, question, phase3Agent, documentIds } = opts;
 
-    if (phase3Agent && phase3Agent !== OTHER_AGENT) {
+    if (phase3Agent !== OTHER_AGENT) {
         return { handled: false };
     }
 

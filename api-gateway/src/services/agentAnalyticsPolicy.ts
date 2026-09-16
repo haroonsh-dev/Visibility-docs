@@ -26,7 +26,7 @@ export function wantsAgentTextOnlyExplain(question: string, agentId?: string): b
     const compareText =
         /\b(comparison|compare|comparision|versus|\bvs\.?\b)\b/.test(q) && !/\btable\b/.test(q);
     const singleFocus =
-        /\b(only|not others|single|full overview|don't show others|do not show others)\b/.test(q);
+        /\b(not others|full overview|don't show others|do not show others|single document overview)\b/.test(q);
 
     if (agentId === 'hr_agent' || /\b(cv|resume|candidate)\b/.test(q)) {
         if (
@@ -73,7 +73,7 @@ export function wantsAgentTextOnlyExplain(question: string, agentId?: string): b
         if (genericExplain || compareText) return true;
     }
 
-    if (agentId === 'other_agent' || /\b(document|file|pdf)\b/.test(q)) {
+    if (agentId === 'other_agent') {
         if (genericExplain || compareText || singleFocus) return true;
     }
 
