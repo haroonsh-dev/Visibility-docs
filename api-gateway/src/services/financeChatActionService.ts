@@ -990,7 +990,13 @@ export function detectFinanceSpreadsheetTotalAsk(question: string, phase3Agent?:
     ) {
         return true;
     }
-    if (/\b(vendor|client|customer|supplier)\s+(amount|price|total)\b/.test(q)) {
+    // Invoice numbers, IDs, lists, counts, and follow-ups (e.g. "all bata pakistan invoice number", "why u give me only 2", "invoice id number")
+    if (
+        /\b(invoice\s*(numbers?|ids?|no\.?|#|codes?)|invoice\s*id\s*numbers?)\b/i.test(q) ||
+        (/\binvoices?\b/i.test(q) && /\b(numbers?|ids?|all|list|show|give|what\s+are|count)\b/i.test(q)) ||
+        /\b(there are\s+\d+|why.*only\s+\d+|missing\s+invoices?)\b/i.test(q) ||
+        (/\bwhy\b/i.test(q) && /\bonly\b/i.test(q) && /\b(2|3|4|5|\d+)\b/i.test(q))
+    ) {
         return true;
     }
     return false;
@@ -1237,10 +1243,40 @@ export function buildComputedFinanceTotalsAnswer(
         }
     }
 
-    // 2. Specific vendor or client mentioned in the query
-    const mentionedParty = findMentionedPartyInQuestion(rows, question);
-    if (mentionedParty) {
-        const pRows = mentionedParty.matchedRecords.filter(
+    // 2. Specific vendor or client mentioned in the query (or follow-up about invoice count / why only 2)
+    let targetParty = findMentionedPartyInQuestion(rows, question);
+    if (!targetParty) {
+        const countMatch = q.match(/\b(there are|total|have)\s+(\d+)\b/i) || q.match(/\b(\d+)\s+total\b/i);
+        if (countMatch) {
+            const targetCount = parseInt(countMatch[2] || countMatch[1], 10);
+            const vendorCounts = new Map<string, FinanceRecord[]>();
+            for (const r of rows) {
+                const v = r.vendor.trim();
+                if (v && !/^unknown/i.test(v)) {
+                    if (!vendorCounts.has(v)) vendorCounts.set(v, []);
+                    vendorCounts.get(v)!.push(r);
+                }
+            }
+            for (const [v, recs] of vendorCounts.entries()) {
+                if (recs.length === targetCount) {
+                    targetParty = { name: v, role: 'vendor', matchedRecords: recs };
+                    break;
+                }
+            }
+        }
+    }
+
+    const wantInvoiceNumbers =
+        /\b(invoice\s*(numbers?|ids?|no\.?|#|codes?)|invoice\s*id\s*numbers?|invoice\s*ids?|invoice\s*numbers?)\b/i.test(
+            q
+        ) ||
+        (/\binvoices?\b/i.test(q) &&
+            /\b(numbers?|ids?|all|list|show|give|what\s+are|count)\b/i.test(q)) ||
+        /\bwhy.*only\b/i.test(q) ||
+        /\bthere are\s+\d+\b/i.test(q);
+
+    if (targetParty) {
+        const pRows = targetParty.matchedRecords.filter(
             (r) => r.recordKind !== 'payment' && r.total > 0
         );
         const partyTotal = pRows.reduce((s, r) => s + r.total, 0);
@@ -1253,17 +1289,50 @@ export function buildComputedFinanceTotalsAnswer(
             );
         if (onlyAmount) {
             return cleanAgentMarkdown(
-                `**${partyCurrLabel}** (${mentionedParty.name}, across **${pRows.length}** invoice(s))`
+                `**${partyCurrLabel}** (${targetParty.name}, across **${pRows.length}** invoice(s))`
             );
         }
 
         const roleLabel =
-            mentionedParty.role === 'vendor'
+            targetParty.role === 'vendor'
                 ? 'vendor '
-                : mentionedParty.role === 'client'
+                : targetParty.role === 'client'
                 ? 'client '
                 : '';
-        const partyLead = `The total amount for ${roleLabel}**${mentionedParty.name}** in ${sourceLabel} is **${partyCurrLabel}** across **${pRows.length}** invoice row(s).`;
+
+        // If user specifically asked for invoice numbers / invoice IDs / all invoices for this party
+        if (wantInvoiceNumbers) {
+            const seenInvs = new Set<string>();
+            const uniqueInvRows: FinanceRecord[] = [];
+            for (const r of pRows) {
+                const key = (r.invoiceNumber || r.filename).trim().toLowerCase();
+                if (!seenInvs.has(key)) {
+                    seenInvs.add(key);
+                    uniqueInvRows.push(r);
+                }
+            }
+
+            const onlyNumbers = /\b(only\s+(invoice\s*)?(numbers?|ids?)|(numbers?|ids?)\s+only)\b/i.test(q);
+            const leadTitle = /\b(why.*only|there are\s+\d+)\b/i.test(q)
+                ? `You have **${uniqueInvRows.length}** total invoice(s) for ${roleLabel}**${targetParty.name}** across your documents. Here are all of them:`
+                : `Here are all **${uniqueInvRows.length}** valid invoice IDs for ${roleLabel}**${targetParty.name}** from the provided documents:`;
+
+            const lines: string[] = [leadTitle, ''];
+            uniqueInvRows.forEach((r, idx) => {
+                const invNum = r.invoiceNumber ? `**${r.invoiceNumber}**` : `**${r.filename}**`;
+                if (onlyNumbers) {
+                    lines.push(`${idx + 1}. ${invNum}`);
+                } else {
+                    const status = r.paymentStatus && !/^unknown/i.test(r.paymentStatus) ? ` (${formatStatusLabel(r.paymentStatus)})` : '';
+                    const amt = r.total > 0 ? ` — ${formatMoney(r.total, r.currency || partyCurr)}` : '';
+                    lines.push(`${idx + 1}. ${invNum}${status}${amt}`);
+                }
+            });
+
+            return cleanAgentMarkdown(lines.join('\n'));
+        }
+
+        const partyLead = `The total amount for ${roleLabel}**${targetParty.name}** in ${sourceLabel} is **${partyCurrLabel}** across **${pRows.length}** invoice row(s).`;
         const lines: string[] = [partyLead];
 
         if (pRows.length === 1) {
@@ -1291,6 +1360,31 @@ export function buildComputedFinanceTotalsAnswer(
         }
 
         return cleanAgentMarkdown(lines.filter(Boolean).join('\n'));
+    }
+
+    // 2b. General invoice numbers requested across the scoped documents
+    if (wantInvoiceNumbers) {
+        const seenInvs = new Set<string>();
+        const uniqueInvRows: FinanceRecord[] = [];
+        for (const r of rows) {
+            const key = (r.invoiceNumber || r.filename).trim().toLowerCase();
+            if (!seenInvs.has(key)) {
+                seenInvs.add(key);
+                uniqueInvRows.push(r);
+            }
+        }
+        const lines: string[] = [
+            `### All Invoice IDs in Scope (${uniqueInvRows.length} found)`,
+            '',
+        ];
+        uniqueInvRows.forEach((r, idx) => {
+            const invNum = r.invoiceNumber ? `**${r.invoiceNumber}**` : `**${r.filename}**`;
+            const party = r.vendor && !/^unknown/i.test(r.vendor) ? ` (${r.vendor})` : '';
+            const status = r.paymentStatus && !/^unknown/i.test(r.paymentStatus) ? ` — ${formatStatusLabel(r.paymentStatus)}` : '';
+            const amt = r.total > 0 ? ` — ${formatMoney(r.total, r.currency || currency)}` : '';
+            lines.push(`${idx + 1}. ${invNum}${party}${status}${amt}`);
+        });
+        return cleanAgentMarkdown(lines.join('\n'));
     }
 
     // 3. "Names only" / "only names" / "without amounts" request

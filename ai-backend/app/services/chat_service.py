@@ -47,7 +47,7 @@ _CROSS_DOC_WORDS = {
 _CROSS_DOC_DROP = {
     "all", "every", "each", "both", "list", "the", "of", "for", "with", "in", "on",
     "my", "me", "do", "la", "give", "show", "find", "from", "across", "and", "or",
-    "files", "file", "documents", "document", "docs", "mujhe", "batao", "bata",
+    "files", "file", "documents", "document", "docs", "mujhe", "batao",
     "dikhao", "nikal", "nikalo", "chahiye", "ke", "ki", "ka", "kay", "kai", "ko",
     "please", "can", "you", "could",
 }
@@ -1109,7 +1109,7 @@ class ChatService:
         if not resolved_ids and not cross_doc:
             related_early = self._find_related_document_ids(question, organization_id)
             if related_early:
-                related_early = related_early[:2]
+                related_early = related_early[:6]
                 early_ctx = self._build_scoped_document_context(related_early, organization_id)
                 if early_ctx and len(early_ctx) > 200:
                     chat_log.info(
@@ -1449,10 +1449,10 @@ class ChatService:
             print("-" * 50)
         print("="*70 + "\n")
 
-        # Limit context size to prevent Groq API Token limits (Limit 6000 TPM for Llama-3.1-8b on free tier)
-        if len(context) > 16000:
-            chat_log.warn(f"Truncating search context from {len(context)} to 16000 characters to respect token limits.")
-            context = context[:16000] + "\n...[Content Truncated due to API token limits]..."
+        # Limit context size to prevent exceeding LLM context limits
+        if len(context) > 32000:
+            chat_log.warn(f"Truncating search context from {len(context)} to 32000 characters to respect token limits.")
+            context = context[:32000] + "\n...[Content Truncated due to API token limits]..."
             
         context_len = len(context)
 

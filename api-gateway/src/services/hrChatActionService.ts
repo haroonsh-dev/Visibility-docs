@@ -942,7 +942,7 @@ function parseExperienceFromMessage(question: string): Record<string, unknown> {
 
 type HrCommand = 'list' | 'generate_offer' | 'generate_experience' | null;
 
-function detectHrCommand(question: string, phase3Agent?: string): HrCommand {
+export function detectHrCommand(question: string, phase3Agent?: string): HrCommand {
     const q = question.toLowerCase();
     const hrContext =
         phase3Agent === HR_AGENT ||
@@ -986,7 +986,17 @@ function detectHrCommand(question: string, phase3Agent?: string): HrCommand {
         return 'generate_offer';
     }
 
+    // If the query contains specific candidate search/filtering criteria (e.g. university, degree, field of study, skills, student, location),
+    // do NOT hijack it with the canned top-scored resumes overview — let RAG / AI search read the CV contents.
+    const hasCandidateSearchCriteria =
+        /\b(who|from|form|with|in|having|degree|bachelor|master|phd|university|unverity|college|skills?|experience\s+in|worked|location|city|student|stuent|engineer|developer|faisalabad|fasialiabd|lahore|karachi|islamabad|gpa|major)\b/i.test(
+            q
+        ) ||
+        /\b(studied|graduated|knowledge|proficient|expert|specialist)\b/i.test(q) ||
+        /\b(which|where|whose)\b/i.test(q);
+
     const wantsList =
+        !hasCandidateSearchCriteria &&
         /\b(list|show|give|top|best|rank|shortlist)\b/.test(q) &&
         /\b(resumes?|cvs?|candidates?)\b/.test(q) &&
         !wantsOffer &&
@@ -995,7 +1005,13 @@ function detectHrCommand(question: string, phase3Agent?: string): HrCommand {
     if (wantsExperience) return 'generate_experience';
     if (wantsOffer) return 'generate_offer';
     if (wantsList) return 'list';
-    if (/\btop\s+\d+\b/.test(q) && /\b(candidate|resume|cv)\b/.test(q) && !wantsOffer && !wantsExperience) {
+    if (
+        !hasCandidateSearchCriteria &&
+        /\btop\s+\d+\b/.test(q) &&
+        /\b(candidate|resume|cv)\b/.test(q) &&
+        !wantsOffer &&
+        !wantsExperience
+    ) {
         return 'list';
     }
     return null;
@@ -1009,6 +1025,16 @@ export async function tryHrChatCommand(params: {
 }): Promise<HrChatActionResult> {
     if (params.phase3Agent && params.phase3Agent !== HR_AGENT) {
         return { handled: false };
+    }
+
+    if (params.phase3Agent !== HR_AGENT) {
+        // Outside HR agent (e.g. All Documents mode), only trigger for explicit letter generation or explicit ranking
+        const explicitHrAction =
+            /\b(offer\s*letter|experience\s*letter|employment\s+certificate)\b/i.test(params.question) ||
+            (/\b(rank|top\s+\d+)\b/i.test(params.question) && /\b(resumes?|cvs?|candidates?)\b/i.test(params.question));
+        if (!explicitHrAction) {
+            return { handled: false };
+        }
     }
 
     const cmd = detectHrCommand(params.question, params.phase3Agent);
