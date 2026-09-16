@@ -6,6 +6,7 @@ export interface IOrganization extends Document {
     contactEmail?: string;
     status: 'active' | 'inactive';
     subscriptionPlan?: string;
+    allowedAgents?: string[];
     openRemoteRealm?: string | null;
     groqApiKey?: string | null;
     financeSettings?: {
@@ -34,6 +35,7 @@ const OrganizationSchema = new Schema<IOrganization>(
         contactEmail: { type: String },
         status: { type: String, enum: ['active', 'inactive'], default: 'active' },
         subscriptionPlan: { type: String, default: 'free' },
+        allowedAgents: { type: [String], default: [] },
         openRemoteRealm: { type: String, default: null },
         groqApiKey: { type: String, default: null },
         financeSettings: {

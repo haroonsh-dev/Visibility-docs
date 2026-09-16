@@ -3,21 +3,28 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
 import {
+    Bot,
+    Briefcase,
+    Check,
     ChevronDown,
     ChevronRight,
     Clock,
     Building2,
+    FileQuestion,
     KeyRound,
     Loader2,
     Pencil,
     Plus,
     RefreshCw,
+    Scale,
     Search,
     Shield,
+    ShieldCheck,
     Trash2,
     UserCheck,
     UserX,
     Users,
+    Wallet,
     Zap,
     X,
 } from "lucide-react";
@@ -25,6 +32,53 @@ import { PageHeader, EmptyState } from "@/components/ui";
 import { Badge } from "@/components/ui/Badge";
 import { useTheme } from "@/context/ColorContext";
 import { apiRequest } from "@/lib/apiClient";
+
+const AVAILABLE_AGENTS = [
+    {
+        id: "finance_agent",
+        label: "Finance Agent",
+        description: "Invoices, cash flow, financial analysis, budgets",
+        icon: Wallet,
+        color: "text-emerald-400 bg-emerald-500/10 border-emerald-500/30",
+    },
+    {
+        id: "hr_agent",
+        label: "HR Agent",
+        description: "Talent acquisition, policies, payroll, employee ops",
+        icon: Users,
+        color: "text-blue-400 bg-blue-500/10 border-blue-500/30",
+    },
+    {
+        id: "legal_agent",
+        label: "Legal Agent",
+        description: "Contracts, NDAs, regulatory compliance, risk review",
+        icon: Scale,
+        color: "text-purple-400 bg-purple-500/10 border-purple-500/30",
+    },
+    {
+        id: "procurement_agent",
+        label: "Procurement Agent",
+        description: "Vendor agreements, POs, supply chain, purchasing",
+        icon: Briefcase,
+        color: "text-amber-400 bg-amber-500/10 border-amber-500/30",
+    },
+    {
+        id: "compliance_agent",
+        label: "Compliance Agent",
+        description: "Audit trails, regulatory adherence, standards check",
+        icon: ShieldCheck,
+        color: "text-teal-400 bg-teal-500/10 border-teal-500/30",
+    },
+    {
+        id: "other_agent",
+        label: "General / Other Agent",
+        description: "General corporate workspace tasks, document analysis",
+        icon: FileQuestion,
+        color: "text-gray-400 bg-gray-500/10 border-gray-500/30",
+    },
+] as const;
+
+const ALL_AGENT_IDS = AVAILABLE_AGENTS.map((a) => a.id);
 
 type TeamMember = {
     userId: string;
@@ -39,14 +93,48 @@ type TeamMember = {
     createdBy?: string;
 };
 
+type AIProvider = "groq" | "openai" | "gemini" | "anthropic" | "custom";
+
+const AI_PROVIDERS: { id: AIProvider; label: string; placeholder: string; prefixHint?: string }[] = [
+    { id: "openai", label: "OpenAI", placeholder: "sk-proj-...", prefixHint: "sk-..." },
+    { id: "groq", label: "Groq", placeholder: "gsk_...", prefixHint: "gsk_..." },
+    { id: "gemini", label: "Gemini", placeholder: "AIzaSy...", prefixHint: "AIza..." },
+    { id: "anthropic", label: "Claude", placeholder: "sk-ant-...", prefixHint: "sk-ant-..." },
+    { id: "custom", label: "Custom", placeholder: "Enter API key..." },
+];
+
+const PROVIDER_LABELS: Record<string, string> = {
+    openai: "OpenAI",
+    groq: "Groq",
+    gemini: "Gemini",
+    anthropic: "Claude",
+    custom: "Custom",
+};
+
+const DEFAULT_PROVIDER_MODELS: Record<AIProvider, string> = {
+    openai: "gpt-4o",
+    groq: "llama-3.3-70b-versatile",
+    gemini: "gemini-2.0-flash",
+    anthropic: "claude-3-5-sonnet-20241022",
+    custom: "",
+};
+
 type OrganizationInfo = {
     organizationId: string;
     organizationName: string;
     status?: string;
     subscriptionPlan?: string;
     contactEmail?: string;
+    hasAiApiKey?: boolean;
+    aiProvider?: string | null;
+    aiProviderLabel?: string | null;
+    aiBaseUrl?: string | null;
+    aiModel?: string | null;
+    aiKeyMasked?: string | null;
+    configuredProviders?: string[];
     hasGroqApiKey?: boolean;
     groqApiKeyMasked?: string | null;
+    agentIds?: string[];
 };
 
 type Admin = {
@@ -59,6 +147,7 @@ type Admin = {
     accountType?: string;
     organizationId?: string | null;
     organization?: OrganizationInfo | null;
+    agentIds?: string[];
     teamMembers?: TeamMember[];
     teamMemberCount?: number;
     createdAt?: string;
@@ -73,7 +162,12 @@ type AdminFormState = {
     contactNumber: string;
     organizationName: string;
     status: "active" | "blocked";
-    groqApiKey: string;
+    aiProvider: AIProvider;
+    apiKey: string;
+    providerName?: string;
+    baseUrl?: string;
+    model?: string;
+    agentIds: string[];
 };
 
 const EMPTY_CREATE_FORM: AdminFormState = {
@@ -83,7 +177,12 @@ const EMPTY_CREATE_FORM: AdminFormState = {
     contactNumber: "",
     organizationName: "",
     status: "active",
-    groqApiKey: "",
+    aiProvider: "openai",
+    apiKey: "",
+    providerName: "",
+    baseUrl: "",
+    model: "gpt-4o",
+    agentIds: [...ALL_AGENT_IDS],
 };
 
 const AVATAR_COLORS = [
@@ -174,13 +273,25 @@ function AdminsContent() {
     const [deletingId, setDeletingId] = useState<string | null>(null);
     const [statusBusyId, setStatusBusyId] = useState<string | null>(null);
 
-    // Groq Key Modal state
-    const [groqModalOrg, setGroqModalOrg] = useState<{ orgId: string; orgName: string; currentKeyMasked?: string | null } | null>(null);
-    const [groqApiKeyInput, setGroqApiKeyInput] = useState("");
-    const [groqKeyError, setGroqKeyError] = useState<string | null>(null);
-    const [groqKeySuccess, setGroqKeySuccess] = useState<string | null>(null);
-    const [groqKeySaving, setGroqKeySaving] = useState(false);
-    const [groqKeyDeleting, setGroqKeyDeleting] = useState(false);
+    // AI Key Modal state
+    const [aiKeyModalOrg, setAiKeyModalOrg] = useState<{
+        orgId: string;
+        orgName: string;
+        currentKeyMasked?: string | null;
+        currentProvider?: string | null;
+        currentProviderLabel?: string | null;
+        currentBaseUrl?: string | null;
+        currentModel?: string | null;
+    } | null>(null);
+    const [aiProviderInput, setAiProviderInput] = useState<AIProvider>("openai");
+    const [aiApiKeyInput, setAiApiKeyInput] = useState("");
+    const [aiProviderNameInput, setAiProviderNameInput] = useState("");
+    const [aiBaseUrlInput, setAiBaseUrlInput] = useState("");
+    const [aiModelInput, setAiModelInput] = useState("");
+    const [aiKeyError, setAiKeyError] = useState<string | null>(null);
+    const [aiKeySuccess, setAiKeySuccess] = useState<string | null>(null);
+    const [aiKeySaving, setAiKeySaving] = useState(false);
+    const [aiKeyDeleting, setAiKeyDeleting] = useState(false);
 
     const load = useCallback(async () => {
         setLoading(true);
@@ -200,7 +311,10 @@ function AdminsContent() {
     }, [load]);
 
     const openCreate = () => {
-        setCreateForm(EMPTY_CREATE_FORM);
+        setCreateForm({
+            ...EMPTY_CREATE_FORM,
+            agentIds: [...ALL_AGENT_IDS],
+        });
         setCreateError(null);
         setShowCreate(true);
     };
@@ -213,6 +327,13 @@ function AdminsContent() {
 
     const openEdit = (admin: Admin) => {
         setEditingAdmin(admin);
+        const effectiveAgents = (admin.agentIds && admin.agentIds.length > 0)
+            ? admin.agentIds
+            : (admin.organization?.agentIds && admin.organization.agentIds.length > 0)
+            ? admin.organization.agentIds
+            : ALL_AGENT_IDS;
+        const effectiveProvider = (admin.organization?.aiProvider as AIProvider) || "openai";
+        const effectiveKey = admin.organization?.aiKeyMasked || admin.organization?.groqApiKeyMasked || "";
         setEditForm({
             fullName: admin.fullName || "",
             email: admin.email || "",
@@ -220,7 +341,12 @@ function AdminsContent() {
             contactNumber: admin.contactNumber || "",
             organizationName: admin.organization?.organizationName || "",
             status: admin.status === "blocked" ? "blocked" : "active",
-            groqApiKey: admin.organization?.groqApiKeyMasked || "",
+            aiProvider: effectiveProvider,
+            apiKey: effectiveKey,
+            providerName: admin.organization?.aiProviderLabel || "",
+            baseUrl: admin.organization?.aiBaseUrl || "",
+            model: admin.organization?.aiModel || DEFAULT_PROVIDER_MODELS[effectiveProvider] || "",
+            agentIds: [...effectiveAgents],
         });
         setEditError(null);
     };
@@ -231,75 +357,152 @@ function AdminsContent() {
         setEditError(null);
     };
 
-    const openGroqModal = (orgId: string, orgName: string, currentKeyMasked?: string | null) => {
-        setGroqModalOrg({ orgId, orgName, currentKeyMasked });
-        setGroqApiKeyInput("");
-        setGroqKeyError(null);
-        setGroqKeySuccess(null);
-    };
-
-    const closeGroqModal = () => {
-        if (groqKeySaving || groqKeyDeleting) return;
-        setGroqModalOrg(null);
-        setGroqApiKeyInput("");
-        setGroqKeyError(null);
-        setGroqKeySuccess(null);
-    };
-
-    const saveGroqKey = async (e: React.FormEvent) => {
-        e.preventDefault();
-        if (!groqModalOrg) return;
-        const key = groqApiKeyInput.trim();
-        if (!key) {
-            setGroqKeyError("Please enter a Groq API key");
-            return;
-        }
-        if (!key.startsWith("gsk_")) {
-            setGroqKeyError("Groq API keys usually start with gsk_");
-            return;
-        }
-        setGroqKeySaving(true);
-        setGroqKeyError(null);
-        setGroqKeySuccess(null);
-        try {
-            await apiRequest(`/docs/super-admin/organizations/${groqModalOrg.orgId}/groq-key`, {
-                method: "POST",
-                body: JSON.stringify({ groqApiKey: key }),
+    const toggleAgentInForm = (formType: "create" | "edit", agentId: string) => {
+        if (formType === "create") {
+            setCreateForm((prev) => {
+                const exists = prev.agentIds.includes(agentId);
+                return {
+                    ...prev,
+                    agentIds: exists
+                        ? prev.agentIds.filter((id) => id !== agentId)
+                        : [...prev.agentIds, agentId],
+                };
             });
-            setGroqKeySuccess("Groq API key saved successfully!");
-            setGroqApiKeyInput("");
+        } else {
+            setEditForm((prev) => {
+                const exists = prev.agentIds.includes(agentId);
+                return {
+                    ...prev,
+                    agentIds: exists
+                        ? prev.agentIds.filter((id) => id !== agentId)
+                        : [...prev.agentIds, agentId],
+                };
+            });
+        }
+    };
+
+    const selectAllAgents = (formType: "create" | "edit") => {
+        if (formType === "create") {
+            setCreateForm((prev) => ({ ...prev, agentIds: [...ALL_AGENT_IDS] }));
+        } else {
+            setEditForm((prev) => ({ ...prev, agentIds: [...ALL_AGENT_IDS] }));
+        }
+    };
+
+    const clearAllAgents = (formType: "create" | "edit") => {
+        if (formType === "create") {
+            setCreateForm((prev) => ({ ...prev, agentIds: [] }));
+        } else {
+            setEditForm((prev) => ({ ...prev, agentIds: [] }));
+        }
+    };
+
+    const openAiKeyModal = (
+        orgId: string,
+        orgName: string,
+        currentKeyMasked?: string | null,
+        currentProvider?: string | null,
+        currentProviderLabel?: string | null,
+        currentBaseUrl?: string | null,
+        currentModel?: string | null
+    ) => {
+        const prov = (currentProvider as AIProvider) || "openai";
+        setAiKeyModalOrg({
+            orgId,
+            orgName,
+            currentKeyMasked,
+            currentProvider,
+            currentProviderLabel,
+            currentBaseUrl,
+            currentModel,
+        });
+        setAiProviderInput(prov);
+        setAiApiKeyInput("");
+        setAiProviderNameInput(currentProviderLabel || "");
+        setAiBaseUrlInput(currentBaseUrl || "");
+        setAiModelInput(currentModel || DEFAULT_PROVIDER_MODELS[prov] || "");
+        setAiKeyError(null);
+        setAiKeySuccess(null);
+    };
+
+    const closeAiKeyModal = () => {
+        if (aiKeySaving || aiKeyDeleting) return;
+        setAiKeyModalOrg(null);
+        setAiApiKeyInput("");
+        setAiProviderNameInput("");
+        setAiBaseUrlInput("");
+        setAiModelInput("");
+        setAiKeyError(null);
+        setAiKeySuccess(null);
+    };
+
+    const saveAiKey = async (e: React.FormEvent) => {
+        e.preventDefault();
+        if (!aiKeyModalOrg) return;
+        const key = aiApiKeyInput.trim();
+        if (!key) {
+            setAiKeyError("Please enter an API key");
+            return;
+        }
+        if (key.length < 6) {
+            setAiKeyError("API key must be at least 6 characters long");
+            return;
+        }
+        setAiKeySaving(true);
+        setAiKeyError(null);
+        setAiKeySuccess(null);
+        try {
+            const body: Record<string, any> = { provider: aiProviderInput, apiKey: key };
+            if (aiModelInput.trim()) {
+                body.model = aiModelInput.trim();
+            } else if (DEFAULT_PROVIDER_MODELS[aiProviderInput]) {
+                body.model = DEFAULT_PROVIDER_MODELS[aiProviderInput];
+            }
+            if (aiProviderInput === "custom") {
+                if (aiProviderNameInput.trim()) body.providerName = aiProviderNameInput.trim();
+                if (aiBaseUrlInput.trim()) body.baseUrl = aiBaseUrlInput.trim();
+            }
+            await apiRequest(`/docs/super-admin/organizations/${aiKeyModalOrg.orgId}/ai-key`, {
+                method: "POST",
+                body: JSON.stringify(body),
+            });
+            const providerDisplay = (aiProviderInput === "custom" && aiProviderNameInput.trim())
+                ? aiProviderNameInput.trim()
+                : (PROVIDER_LABELS[aiProviderInput] || aiProviderInput);
+            setAiKeySuccess(`${providerDisplay} API key saved successfully!`);
+            setAiApiKeyInput("");
             await load();
             setTimeout(() => {
-                setGroqModalOrg(null);
-                setGroqKeySuccess(null);
+                setAiKeyModalOrg(null);
+                setAiKeySuccess(null);
             }, 1200);
         } catch (err: any) {
-            setGroqKeyError(err.message || "Failed to update Groq API key");
+            setAiKeyError(err.message || "Failed to update AI API key");
         } finally {
-            setGroqKeySaving(false);
+            setAiKeySaving(false);
         }
     };
 
-    const deleteGroqKey = async () => {
-        if (!groqModalOrg) return;
-        if (!confirm(`Delete Groq API key for organization "${groqModalOrg.orgName}"?`)) return;
-        setGroqKeyDeleting(true);
-        setGroqKeyError(null);
-        setGroqKeySuccess(null);
+    const deleteAiKey = async () => {
+        if (!aiKeyModalOrg) return;
+        if (!confirm(`Delete AI API key for organization "${aiKeyModalOrg.orgName}"?`)) return;
+        setAiKeyDeleting(true);
+        setAiKeyError(null);
+        setAiKeySuccess(null);
         try {
-            await apiRequest(`/docs/super-admin/organizations/${groqModalOrg.orgId}/groq-key`, {
+            await apiRequest(`/docs/super-admin/organizations/${aiKeyModalOrg.orgId}/ai-key`, {
                 method: "DELETE",
             });
-            setGroqKeySuccess("Groq API key deleted!");
+            setAiKeySuccess("AI API key deleted!");
             await load();
             setTimeout(() => {
-                setGroqModalOrg(null);
-                setGroqKeySuccess(null);
+                setAiKeyModalOrg(null);
+                setAiKeySuccess(null);
             }, 1200);
         } catch (err: any) {
-            setGroqKeyError(err.message || "Failed to delete Groq API key");
+            setAiKeyError(err.message || "Failed to delete AI API key");
         } finally {
-            setGroqKeyDeleting(false);
+            setAiKeyDeleting(false);
         }
     };
 
@@ -308,25 +511,39 @@ function AdminsContent() {
         setCreating(true);
         setCreateError(null);
         try {
-            const body: Record<string, string> = {
+            const body: Record<string, any> = {
                 fullName: createForm.fullName.trim(),
                 email: createForm.email.trim(),
                 password: createForm.password,
                 organizationName: createForm.organizationName.trim(),
                 status: createForm.status,
+                agentIds: createForm.agentIds,
             };
             if (createForm.contactNumber.trim()) {
                 body.contactNumber = createForm.contactNumber.trim();
             }
-            if (createForm.groqApiKey.trim()) {
-                body.groqApiKey = createForm.groqApiKey.trim();
+            if (createForm.apiKey.trim()) {
+                body.apiKey = createForm.apiKey.trim();
+                body.aiProvider = createForm.aiProvider;
+                if (createForm.model?.trim()) {
+                    body.model = createForm.model.trim();
+                } else if (DEFAULT_PROVIDER_MODELS[createForm.aiProvider]) {
+                    body.model = DEFAULT_PROVIDER_MODELS[createForm.aiProvider];
+                }
+                if (createForm.aiProvider === "custom") {
+                    if (createForm.providerName?.trim()) body.providerName = createForm.providerName.trim();
+                    if (createForm.baseUrl?.trim()) body.baseUrl = createForm.baseUrl.trim();
+                }
+                if (createForm.aiProvider === "groq") {
+                    body.groqApiKey = createForm.apiKey.trim();
+                }
             }
             await apiRequest("/docs/super-admin/admins", {
                 method: "POST",
                 body: JSON.stringify(body),
             });
             setShowCreate(false);
-            setCreateForm(EMPTY_CREATE_FORM);
+            setCreateForm({ ...EMPTY_CREATE_FORM, agentIds: [...ALL_AGENT_IDS] });
             await load();
         } catch (err: any) {
             setCreateError(err.message || "Failed to create admin");
@@ -341,20 +558,44 @@ function AdminsContent() {
         setSaving(true);
         setEditError(null);
         try {
-            const body: Record<string, string> = {
+            const body: Record<string, any> = {
                 fullName: editForm.fullName.trim(),
                 email: editForm.email.trim(),
                 contactNumber: editForm.contactNumber.trim(),
                 organizationName: editForm.organizationName.trim(),
                 status: editForm.status,
+                agentIds: editForm.agentIds,
             };
             if (editForm.password.trim()) {
                 body.password = editForm.password;
             }
-            if (editForm.groqApiKey !== undefined && editForm.groqApiKey !== editForm.groqApiKey.trim()) {
-                body.groqApiKey = editForm.groqApiKey.trim();
-            } else if (editForm.groqApiKey && editForm.groqApiKey.startsWith("gsk_") && !editForm.groqApiKey.includes("•")) {
-                body.groqApiKey = editForm.groqApiKey.trim();
+            const trimmedKey = editForm.apiKey.trim();
+            if (trimmedKey && !trimmedKey.includes("•")) {
+                body.apiKey = trimmedKey;
+                body.aiProvider = editForm.aiProvider;
+                if (editForm.model?.trim()) {
+                    body.model = editForm.model.trim();
+                } else if (DEFAULT_PROVIDER_MODELS[editForm.aiProvider]) {
+                    body.model = DEFAULT_PROVIDER_MODELS[editForm.aiProvider];
+                }
+                if (editForm.aiProvider === "custom") {
+                    if (editForm.providerName?.trim()) body.providerName = editForm.providerName.trim();
+                    if (editForm.baseUrl?.trim()) body.baseUrl = editForm.baseUrl.trim();
+                }
+                if (editForm.aiProvider === "groq") {
+                    body.groqApiKey = trimmedKey;
+                }
+            } else if (editForm.aiProvider) {
+                body.aiProvider = editForm.aiProvider;
+                if (editForm.model?.trim()) {
+                    body.model = editForm.model.trim();
+                } else if (DEFAULT_PROVIDER_MODELS[editForm.aiProvider]) {
+                    body.model = DEFAULT_PROVIDER_MODELS[editForm.aiProvider];
+                }
+                if (editForm.aiProvider === "custom") {
+                    if (editForm.providerName?.trim()) body.providerName = editForm.providerName.trim();
+                    if (editForm.baseUrl?.trim()) body.baseUrl = editForm.baseUrl.trim();
+                }
             }
             await apiRequest(`/docs/super-admin/admins/${editingAdmin.userId}`, {
                 method: "PUT",
@@ -591,14 +832,20 @@ function AdminsContent() {
                                                             {a.status}
                                                         </Badge>
                                                         <Badge variant="accent">Admin</Badge>
+                                                        {((a.agentIds && a.agentIds.length > 0) || (a.organization?.agentIds && a.organization.agentIds.length > 0)) && (
+                                                            <Badge variant="accent" className="gap-1">
+                                                                <Bot size={11} /> {(a.agentIds || a.organization?.agentIds || []).length} Agents
+                                                            </Badge>
+                                                        )}
                                                         {a.emailVerified && <Badge variant="success">Verified</Badge>}
-                                                        {a.organization?.hasGroqApiKey ? (
+                                                        {(a.organization?.hasAiApiKey || a.organization?.hasGroqApiKey) ? (
                                                             <Badge variant="success" className="gap-1">
-                                                                <KeyRound size={11} /> Groq Key Set
+                                                                <KeyRound size={11} />
+                                                                {a.organization?.aiProviderLabel || PROVIDER_LABELS[a.organization?.aiProvider || ""] || "AI"} Key Set
                                                             </Badge>
                                                         ) : (
                                                             <Badge variant="muted" className="gap-1">
-                                                                <KeyRound size={11} opacity={0.6} /> No Groq Key
+                                                                <KeyRound size={11} opacity={0.6} /> No AI Key
                                                             </Badge>
                                                         )}
                                                     </div>
@@ -633,10 +880,20 @@ function AdminsContent() {
                                                 {a.organization && (
                                                     <button
                                                         type="button"
-                                                        onClick={() => openGroqModal(a.organization!.organizationId, a.organization!.organizationName, a.organization!.groqApiKeyMasked)}
+                                                        onClick={() =>
+                                                            openAiKeyModal(
+                                                                a.organization!.organizationId,
+                                                                a.organization!.organizationName,
+                                                                a.organization!.aiKeyMasked || a.organization!.groqApiKeyMasked,
+                                                                a.organization!.aiProvider,
+                                                                a.organization!.aiProviderLabel,
+                                                                a.organization!.aiBaseUrl,
+                                                                a.organization!.aiModel
+                                                            )
+                                                        }
                                                         className="btn-secondary rounded-lg px-3 py-2 text-sm min-h-10 inline-flex items-center gap-1.5 hover:border-[rgba(56,182,255,0.5)] hover:text-(--vb-blue-bright)"
                                                     >
-                                                        <KeyRound size={14} className="text-(--vb-blue-bright)" /> Groq Key
+                                                        <KeyRound size={14} className="text-(--vb-blue-bright)" /> AI Key
                                                     </button>
                                                 )}
                                                 <button
@@ -689,7 +946,25 @@ function AdminsContent() {
                                                         { label: "Org Plan", value: a.organization?.subscriptionPlan || "—" },
                                                         { label: "Org Status", value: a.organization?.status || "—" },
                                                         { label: "Org Contact", value: a.organization?.contactEmail || "—" },
-                                                        { label: "Groq Key", value: a.organization?.groqApiKeyMasked || "Not configured", mono: true },
+                                                        {
+                                                            label: "AI Provider",
+                                                            value: a.organization?.aiProviderLabel
+                                                                ? a.organization.aiProviderLabel
+                                                                : a.organization?.aiProvider
+                                                                ? (PROVIDER_LABELS[a.organization.aiProvider] || a.organization.aiProvider)
+                                                                : (a.organization?.hasGroqApiKey ? "Groq" : "—"),
+                                                        },
+                                                        {
+                                                            label: "AI API Key",
+                                                            value: a.organization?.aiKeyMasked || a.organization?.groqApiKeyMasked || "Not configured",
+                                                            mono: true,
+                                                        },
+                                                        ...(a.organization?.aiBaseUrl
+                                                            ? [{ label: "AI Base URL", value: a.organization.aiBaseUrl, mono: true }]
+                                                            : []),
+                                                        ...(a.organization?.aiModel
+                                                            ? [{ label: "AI Model", value: a.organization.aiModel }]
+                                                            : []),
                                                         { label: "User ID", value: a.userId, mono: true },
                                                     ].map((d) => (
                                                         <div
@@ -706,6 +981,49 @@ function AdminsContent() {
                                                             </p>
                                                         </div>
                                                     ))}
+                                                </div>
+
+                                                {/* Assigned AI Agents */}
+                                                <div className="rounded-xl border border-border overflow-hidden">
+                                                    <div className="px-4 py-3 border-b border-border bg-surface-2/30 flex items-center justify-between">
+                                                        <div className="flex items-center gap-2">
+                                                            <Bot size={14} className="text-accent" />
+                                                            <p className={`text-sm font-semibold ${colors.textPrimary}`}>
+                                                                Assigned AI Agents ({ (a.agentIds || a.organization?.agentIds || []).length })
+                                                            </p>
+                                                        </div>
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => openEdit(a)}
+                                                            className="text-xs text-accent hover:underline inline-flex items-center gap-1 cursor-pointer"
+                                                        >
+                                                            <Pencil size={11} /> Edit Agents
+                                                        </button>
+                                                    </div>
+                                                    <div className="p-3 grid grid-cols-2 sm:grid-cols-3 gap-2 bg-surface-2/10">
+                                                        {AVAILABLE_AGENTS.map((agent) => {
+                                                            const isAssigned = (a.agentIds || a.organization?.agentIds || []).includes(agent.id);
+                                                            const IconComp = agent.icon;
+                                                            return (
+                                                                <div
+                                                                    key={agent.id}
+                                                                    className={`flex items-center gap-2 p-2 rounded-lg border text-xs transition-colors ${
+                                                                        isAssigned
+                                                                            ? "border-accent/40 bg-accent/5 text-foreground font-medium"
+                                                                            : "border-border/40 bg-surface/30 text-foreground-muted opacity-40"
+                                                                    }`}
+                                                                >
+                                                                    <div className={`p-1 rounded-md ${agent.color} shrink-0`}>
+                                                                        <IconComp size={12} />
+                                                                    </div>
+                                                                    <span className="truncate flex-1">{agent.label}</span>
+                                                                    {isAssigned && (
+                                                                        <Check size={12} className="text-accent shrink-0" />
+                                                                    )}
+                                                                </div>
+                                                            );
+                                                        })}
+                                                    </div>
                                                 </div>
 
                                                 <div className="rounded-xl border border-border overflow-hidden">
@@ -795,7 +1113,7 @@ function AdminsContent() {
                             onClick={closeCreate}
                         />
                         <div
-                            className="relative z-[1] w-full max-w-2xl rounded-2xl border border-border bg-surface shadow-[0_24px_80px_rgba(15,23,42,0.35)] overflow-hidden animate-scale-in"
+                            className="relative z-[1] w-full max-w-2xl max-h-[90vh] flex flex-col rounded-2xl border border-border bg-surface shadow-[0_24px_80px_rgba(15,23,42,0.35)] overflow-hidden animate-scale-in"
                             onClick={(e) => e.stopPropagation()}
                         >
                             <div className="relative px-6 pt-5 pb-4 border-b border-border bg-linear-to-r from-[rgba(56,182,255,0.08)] via-[rgba(56,182,255,0.04)] to-transparent">
@@ -825,7 +1143,7 @@ function AdminsContent() {
                                 </div>
                             </div>
 
-                            <form onSubmit={createAdmin} className="px-6 py-5 space-y-4">
+                            <form onSubmit={createAdmin} className="px-6 py-5 space-y-5 overflow-y-auto flex-1 min-h-0">
                                 {createError && (
                                     <div className="flex items-center gap-2 px-3.5 py-2.5 rounded-xl bg-error-muted border border-[rgba(248,113,113,0.25)] text-sm text-error">
                                         <X size={14} className="shrink-0" />
@@ -908,22 +1226,168 @@ function AdminsContent() {
                                             <option value="blocked">Blocked</option>
                                         </select>
                                     </div>
-                                    <div className="space-y-1.5 sm:col-span-2">
-                                        <label className={labelClass}>
-                                            Groq API Key <span className="normal-case font-normal opacity-70">(gsk_..., optional)</span>
-                                        </label>
-                                        <input
-                                            type="password"
-                                            value={createForm.groqApiKey}
-                                            onChange={(e) => setCreateForm({ ...createForm, groqApiKey: e.target.value })}
-                                            className={fieldClass}
-                                            placeholder="gsk_..."
-                                            autoComplete="off"
-                                        />
+                                    <div className="space-y-2.5 sm:col-span-2">
+                                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                                            <div className="space-y-1.5">
+                                                <label className={labelClass}>
+                                                    AI Provider <span className="normal-case font-normal opacity-70">(optional)</span>
+                                                </label>
+                                                <select
+                                                    value={createForm.aiProvider}
+                                                    onChange={(e) => {
+                                                        const nextProvider = e.target.value as AIProvider;
+                                                        setCreateForm({
+                                                            ...createForm,
+                                                            aiProvider: nextProvider,
+                                                            model: DEFAULT_PROVIDER_MODELS[nextProvider] || "",
+                                                        });
+                                                    }}
+                                                    className={fieldClass}
+                                                >
+                                                    {AI_PROVIDERS.map((p) => (
+                                                        <option key={p.id} value={p.id}>
+                                                            {p.label}
+                                                        </option>
+                                                    ))}
+                                                </select>
+                                            </div>
+                                            <div className="space-y-1.5">
+                                                <label className={labelClass}>Model Name</label>
+                                                <input
+                                                    type="text"
+                                                    value={createForm.model || ""}
+                                                    onChange={(e) => setCreateForm({ ...createForm, model: e.target.value })}
+                                                    className={fieldClass}
+                                                    placeholder={DEFAULT_PROVIDER_MODELS[createForm.aiProvider] ? `e.g. ${DEFAULT_PROVIDER_MODELS[createForm.aiProvider]}` : "e.g. deepseek-chat"}
+                                                />
+                                            </div>
+                                        </div>
+
+                                        {createForm.aiProvider === "custom" && (
+                                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                                                <div className="space-y-1.5">
+                                                    <label className={labelClass}>Custom Provider Name</label>
+                                                    <input
+                                                        type="text"
+                                                        value={createForm.providerName || ""}
+                                                        onChange={(e) => setCreateForm({ ...createForm, providerName: e.target.value })}
+                                                        className={fieldClass}
+                                                        placeholder="e.g. DeepSeek, Ollama"
+                                                    />
+                                                </div>
+                                                <div className="space-y-1.5">
+                                                    <label className={labelClass}>Base URL / Endpoint</label>
+                                                    <input
+                                                        type="text"
+                                                        value={createForm.baseUrl || ""}
+                                                        onChange={(e) => setCreateForm({ ...createForm, baseUrl: e.target.value })}
+                                                        className={fieldClass}
+                                                        placeholder="https://api.deepseek.com/v1"
+                                                    />
+                                                </div>
+                                            </div>
+                                        )}
+
+                                        <div className="space-y-1.5">
+                                            <label className={labelClass}>API Key</label>
+                                            <input
+                                                type="password"
+                                                value={createForm.apiKey}
+                                                onChange={(e) => setCreateForm({ ...createForm, apiKey: e.target.value })}
+                                                className={fieldClass}
+                                                placeholder={
+                                                    AI_PROVIDERS.find((p) => p.id === createForm.aiProvider)?.placeholder ||
+                                                    "Enter API key..."
+                                                }
+                                                autoComplete="off"
+                                            />
+                                            <p className="text-[11px] text-foreground-muted">
+                                                Select the AI provider, model, and supply the API key. Can also be configured later.
+                                            </p>
+                                        </div>
                                     </div>
                                 </div>
 
-                                <div className="flex justify-end gap-2 pt-4 border-t border-border">
+                                {/* Assigned AI Agents */}
+                                <div className="space-y-3 pt-2 border-t border-border">
+                                    <div className="flex items-center justify-between">
+                                        <div>
+                                            <label className="text-xs font-semibold text-foreground flex items-center gap-1.5">
+                                                <Bot size={14} className="text-accent" />
+                                                Assigned AI Agents
+                                                <span className="text-xs text-foreground-muted font-normal">
+                                                    ({createForm.agentIds.length} of {AVAILABLE_AGENTS.length} active)
+                                                </span>
+                                            </label>
+                                            <p className="text-[11px] text-foreground-muted mt-0.5">
+                                                Choose which AI department agents are accessible to this admin and company
+                                            </p>
+                                        </div>
+                                        <div className="flex items-center gap-2">
+                                            <button
+                                                type="button"
+                                                onClick={() => selectAllAgents("create")}
+                                                className="text-xs text-accent hover:underline font-medium"
+                                            >
+                                                Select all
+                                            </button>
+                                            <span className="text-xs text-foreground-muted">•</span>
+                                            <button
+                                                type="button"
+                                                onClick={() => clearAllAgents("create")}
+                                                className="text-xs text-foreground-muted hover:text-foreground font-medium"
+                                            >
+                                                Clear all
+                                            </button>
+                                        </div>
+                                    </div>
+
+                                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                                        {AVAILABLE_AGENTS.map((agent) => {
+                                            const selected = createForm.agentIds.includes(agent.id);
+                                            const IconComp = agent.icon;
+                                            return (
+                                                <button
+                                                    key={agent.id}
+                                                    type="button"
+                                                    onClick={() => toggleAgentInForm("create", agent.id)}
+                                                    className={`flex items-start gap-3 p-3 rounded-xl border text-left transition-all cursor-pointer ${
+                                                        selected
+                                                            ? "border-accent bg-surface-2 ring-1 ring-accent/30 shadow-xs"
+                                                            : "border-border bg-surface-2/40 hover:bg-surface-2/80 hover:border-border/80 opacity-70 hover:opacity-100"
+                                                    }`}
+                                                >
+                                                    <div
+                                                        className={`h-9 w-9 rounded-lg flex items-center justify-center shrink-0 border ${agent.color}`}
+                                                    >
+                                                        <IconComp size={16} />
+                                                    </div>
+                                                    <div className="min-w-0 flex-1">
+                                                        <div className="flex items-center justify-between gap-1">
+                                                            <span className="text-xs font-semibold text-foreground">
+                                                                {agent.label}
+                                                            </span>
+                                                            <div
+                                                                className={`h-4 w-4 rounded flex items-center justify-center border transition-colors ${
+                                                                    selected
+                                                                        ? "bg-accent border-accent text-white"
+                                                                        : "border-border bg-surface"
+                                                                }`}
+                                                            >
+                                                                {selected && <Check size={11} strokeWidth={3} />}
+                                                            </div>
+                                                        </div>
+                                                        <p className="text-[11px] text-foreground-muted mt-0.5 line-clamp-1">
+                                                            {agent.description}
+                                                        </p>
+                                                    </div>
+                                                </button>
+                                            );
+                                        })}
+                                    </div>
+                                </div>
+
+                                <div className="flex justify-end gap-2 pt-4 border-t border-border shrink-0">
                                     <button
                                         type="button"
                                         onClick={closeCreate}
@@ -964,7 +1428,7 @@ function AdminsContent() {
                             onClick={closeEdit}
                         />
                         <div
-                            className="relative z-[1] w-full max-w-2xl rounded-2xl border border-border bg-surface shadow-[0_24px_80px_rgba(15,23,42,0.35)] overflow-hidden animate-scale-in"
+                            className="relative z-[1] w-full max-w-2xl max-h-[90vh] flex flex-col rounded-2xl border border-border bg-surface shadow-[0_24px_80px_rgba(15,23,42,0.35)] overflow-hidden animate-scale-in"
                             onClick={(e) => e.stopPropagation()}
                         >
                             <div className="relative px-6 pt-5 pb-4 border-b border-border bg-linear-to-r from-[rgba(56,182,255,0.08)] via-[rgba(56,182,255,0.04)] to-transparent">
@@ -994,7 +1458,7 @@ function AdminsContent() {
                                 </div>
                             </div>
 
-                            <form onSubmit={saveAdmin} className="px-6 py-5 space-y-4">
+                            <form onSubmit={saveAdmin} className="px-6 py-5 space-y-5 overflow-y-auto flex-1 min-h-0">
                                 {editError && (
                                     <div className="flex items-center gap-2 px-3.5 py-2.5 rounded-xl bg-error-muted border border-[rgba(248,113,113,0.25)] text-sm text-error">
                                         <X size={14} className="shrink-0" />
@@ -1076,22 +1540,170 @@ function AdminsContent() {
                                             <option value="blocked">Blocked</option>
                                         </select>
                                     </div>
-                                    <div className="space-y-1.5 sm:col-span-2">
-                                        <label className={labelClass}>
-                                            Groq API Key <span className="normal-case font-normal opacity-70">(gsk_..., leave blank to clear)</span>
-                                        </label>
-                                        <input
-                                            type="password"
-                                            value={editForm.groqApiKey}
-                                            onChange={(e) => setEditForm({ ...editForm, groqApiKey: e.target.value })}
-                                            className={fieldClass}
-                                            placeholder={editingAdmin.organization?.groqApiKeyMasked || "gsk_..."}
-                                            autoComplete="off"
-                                        />
+                                    <div className="space-y-2.5 sm:col-span-2">
+                                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                                            <div className="space-y-1.5">
+                                                <label className={labelClass}>
+                                                    AI Provider <span className="normal-case font-normal opacity-70">(leave blank to keep unchanged)</span>
+                                                </label>
+                                                <select
+                                                    value={editForm.aiProvider}
+                                                    onChange={(e) => {
+                                                        const nextProvider = e.target.value as AIProvider;
+                                                        setEditForm({
+                                                            ...editForm,
+                                                            aiProvider: nextProvider,
+                                                            model: DEFAULT_PROVIDER_MODELS[nextProvider] || "",
+                                                        });
+                                                    }}
+                                                    className={fieldClass}
+                                                >
+                                                    {AI_PROVIDERS.map((p) => (
+                                                        <option key={p.id} value={p.id}>
+                                                            {p.label}
+                                                        </option>
+                                                    ))}
+                                                </select>
+                                            </div>
+                                            <div className="space-y-1.5">
+                                                <label className={labelClass}>Model Name</label>
+                                                <input
+                                                    type="text"
+                                                    value={editForm.model || ""}
+                                                    onChange={(e) => setEditForm({ ...editForm, model: e.target.value })}
+                                                    className={fieldClass}
+                                                    placeholder={DEFAULT_PROVIDER_MODELS[editForm.aiProvider] ? `e.g. ${DEFAULT_PROVIDER_MODELS[editForm.aiProvider]}` : "e.g. deepseek-chat"}
+                                                />
+                                            </div>
+                                        </div>
+
+                                        {editForm.aiProvider === "custom" && (
+                                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                                                <div className="space-y-1.5">
+                                                    <label className={labelClass}>Custom Provider Name</label>
+                                                    <input
+                                                        type="text"
+                                                        value={editForm.providerName || ""}
+                                                        onChange={(e) => setEditForm({ ...editForm, providerName: e.target.value })}
+                                                        className={fieldClass}
+                                                        placeholder="e.g. DeepSeek, Ollama"
+                                                    />
+                                                </div>
+                                                <div className="space-y-1.5">
+                                                    <label className={labelClass}>Base URL / Endpoint</label>
+                                                    <input
+                                                        type="text"
+                                                        value={editForm.baseUrl || ""}
+                                                        onChange={(e) => setEditForm({ ...editForm, baseUrl: e.target.value })}
+                                                        className={fieldClass}
+                                                        placeholder="https://api.deepseek.com/v1"
+                                                    />
+                                                </div>
+                                            </div>
+                                        )}
+
+                                        <div className="space-y-1.5">
+                                            <label className={labelClass}>API Key</label>
+                                            <input
+                                                type="password"
+                                                value={editForm.apiKey}
+                                                onChange={(e) => setEditForm({ ...editForm, apiKey: e.target.value })}
+                                                className={fieldClass}
+                                                placeholder={
+                                                    editingAdmin.organization?.aiKeyMasked ||
+                                                    editingAdmin.organization?.groqApiKeyMasked ||
+                                                    AI_PROVIDERS.find((p) => p.id === editForm.aiProvider)?.placeholder ||
+                                                    "Enter new API key..."
+                                                }
+                                                autoComplete="off"
+                                            />
+                                            <p className="text-[11px] text-foreground-muted">
+                                                Update AI provider, model, or enter a new API key. Leave existing masked key to keep current key.
+                                            </p>
+                                        </div>
                                     </div>
                                 </div>
 
-                                <div className="flex justify-end gap-2 pt-4 border-t border-border">
+                                {/* Assigned AI Agents */}
+                                <div className="space-y-3 pt-2 border-t border-border">
+                                    <div className="flex items-center justify-between">
+                                        <div>
+                                            <label className="text-xs font-semibold text-foreground flex items-center gap-1.5">
+                                                <Bot size={14} className="text-accent" />
+                                                Assigned AI Agents
+                                                <span className="text-xs text-foreground-muted font-normal">
+                                                    ({editForm.agentIds.length} of {AVAILABLE_AGENTS.length} active)
+                                                </span>
+                                            </label>
+                                            <p className="text-[11px] text-foreground-muted mt-0.5">
+                                                Choose which AI department agents are accessible to this admin and company
+                                            </p>
+                                        </div>
+                                        <div className="flex items-center gap-2">
+                                            <button
+                                                type="button"
+                                                onClick={() => selectAllAgents("edit")}
+                                                className="text-xs text-accent hover:underline font-medium"
+                                            >
+                                                Select all
+                                            </button>
+                                            <span className="text-xs text-foreground-muted">•</span>
+                                            <button
+                                                type="button"
+                                                onClick={() => clearAllAgents("edit")}
+                                                className="text-xs text-foreground-muted hover:text-foreground font-medium"
+                                            >
+                                                Clear all
+                                            </button>
+                                        </div>
+                                    </div>
+
+                                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                                        {AVAILABLE_AGENTS.map((agent) => {
+                                            const selected = editForm.agentIds.includes(agent.id);
+                                            const IconComp = agent.icon;
+                                            return (
+                                                <button
+                                                    key={agent.id}
+                                                    type="button"
+                                                    onClick={() => toggleAgentInForm("edit", agent.id)}
+                                                    className={`flex items-start gap-3 p-3 rounded-xl border text-left transition-all cursor-pointer ${
+                                                        selected
+                                                            ? "border-accent bg-surface-2 ring-1 ring-accent/30 shadow-xs"
+                                                            : "border-border bg-surface-2/40 hover:bg-surface-2/80 hover:border-border/80 opacity-70 hover:opacity-100"
+                                                    }`}
+                                                >
+                                                    <div
+                                                        className={`h-9 w-9 rounded-lg flex items-center justify-center shrink-0 border ${agent.color}`}
+                                                    >
+                                                        <IconComp size={16} />
+                                                    </div>
+                                                    <div className="min-w-0 flex-1">
+                                                        <div className="flex items-center justify-between gap-1">
+                                                            <span className="text-xs font-semibold text-foreground">
+                                                                {agent.label}
+                                                            </span>
+                                                            <div
+                                                                className={`h-4 w-4 rounded flex items-center justify-center border transition-colors ${
+                                                                    selected
+                                                                        ? "bg-accent border-accent text-white"
+                                                                        : "border-border bg-surface"
+                                                                }`}
+                                                            >
+                                                                {selected && <Check size={11} strokeWidth={3} />}
+                                                            </div>
+                                                        </div>
+                                                        <p className="text-[11px] text-foreground-muted mt-0.5 line-clamp-1">
+                                                            {agent.description}
+                                                        </p>
+                                                    </div>
+                                                </button>
+                                            );
+                                        })}
+                                    </div>
+                                </div>
+
+                                <div className="flex justify-end gap-2 pt-4 border-t border-border shrink-0">
                                     <button
                                         type="button"
                                         onClick={closeEdit}
@@ -1115,21 +1727,21 @@ function AdminsContent() {
                     document.body
                 )}
 
-            {/* Groq API Key Modal — portaled to body so it centers on full screen */}
-            {groqModalOrg &&
+            {/* AI API Key Modal — portaled to body so it centers on full screen */}
+            {aiKeyModalOrg &&
                 typeof document !== "undefined" &&
                 createPortal(
                     <div
                         className="fixed inset-0 z-[200] flex items-center justify-center p-4 sm:p-6"
                         role="dialog"
                         aria-modal="true"
-                        aria-labelledby="groq-modal-title"
+                        aria-labelledby="ai-key-modal-title"
                     >
                         <button
                             type="button"
                             className="absolute inset-0 bg-slate-950/55 backdrop-blur-[6px]"
                             aria-label="Close dialog"
-                            onClick={closeGroqModal}
+                            onClick={closeAiKeyModal}
                         />
                         <div
                             className="relative z-[1] w-full max-w-lg rounded-2xl border border-border bg-surface shadow-[0_24px_80px_rgba(15,23,42,0.35)] overflow-hidden animate-scale-in"
@@ -1142,18 +1754,18 @@ function AdminsContent() {
                                             <KeyRound size={20} />
                                         </div>
                                         <div className="min-w-0">
-                                            <h2 id="groq-modal-title" className="text-base font-bold text-foreground tracking-tight">
-                                                Company Groq API Key
+                                            <h2 id="ai-key-modal-title" className="text-base font-bold text-foreground tracking-tight">
+                                                AI Provider & API Key
                                             </h2>
                                             <p className="text-xs text-foreground-muted mt-0.5 truncate">
-                                                {groqModalOrg.orgName}
+                                                {aiKeyModalOrg.orgName}
                                             </p>
                                         </div>
                                     </div>
                                     <button
                                         type="button"
-                                        onClick={closeGroqModal}
-                                        disabled={groqKeySaving || groqKeyDeleting}
+                                        onClick={closeAiKeyModal}
+                                        disabled={aiKeySaving || aiKeyDeleting}
                                         className="p-2 rounded-xl hover:bg-surface-3 transition-colors disabled:opacity-50"
                                         aria-label="Close"
                                     >
@@ -1162,52 +1774,112 @@ function AdminsContent() {
                                 </div>
                             </div>
 
-                            <form onSubmit={saveGroqKey} className="px-6 py-5 space-y-4">
-                                {groqKeyError && (
+                            <form onSubmit={saveAiKey} className="px-6 py-5 space-y-4">
+                                {aiKeyError && (
                                     <div className="flex items-center gap-2 px-3.5 py-2.5 rounded-xl bg-error-muted border border-[rgba(248,113,113,0.25)] text-sm text-error">
                                         <X size={14} className="shrink-0" />
-                                        {groqKeyError}
+                                        {aiKeyError}
                                     </div>
                                 )}
-                                {groqKeySuccess && (
+                                {aiKeySuccess && (
                                     <div className="flex items-center gap-2 px-3.5 py-2.5 rounded-xl bg-emerald-500/10 border border-emerald-500/20 text-sm text-emerald-400">
                                         <KeyRound size={14} className="shrink-0" />
-                                        {groqKeySuccess}
+                                        {aiKeySuccess}
                                     </div>
                                 )}
 
-                                <div className="space-y-2">
-                                    <label className={labelClass}>Current Key</label>
-                                    <div className="h-11 px-3.5 rounded-xl text-sm bg-surface-2 border border-border text-foreground-muted flex items-center font-mono">
-                                        {groqModalOrg.currentKeyMasked || "No Groq API Key configured"}
+
+                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                                    <div className="space-y-1.5">
+                                        <label className={labelClass}>AI Provider</label>
+                                        <select
+                                            value={aiProviderInput}
+                                            onChange={(e) => {
+                                                const nextProvider = e.target.value as AIProvider;
+                                                setAiProviderInput(nextProvider);
+                                                setAiModelInput(DEFAULT_PROVIDER_MODELS[nextProvider] || "");
+                                            }}
+                                            className={fieldClass}
+                                        >
+                                            {AI_PROVIDERS.map((p) => (
+                                                <option key={p.id} value={p.id}>
+                                                    {p.label}
+                                                </option>
+                                            ))}
+                                        </select>
+                                    </div>
+                                    <div className="space-y-1.5">
+                                        <label className={labelClass}>Model Name</label>
+                                        <input
+                                            type="text"
+                                            value={aiModelInput}
+                                            onChange={(e) => setAiModelInput(e.target.value)}
+                                            className={fieldClass}
+                                            placeholder={DEFAULT_PROVIDER_MODELS[aiProviderInput] ? `e.g. ${DEFAULT_PROVIDER_MODELS[aiProviderInput]}` : "e.g. deepseek-chat"}
+                                        />
                                     </div>
                                 </div>
 
-                                <div className="space-y-2">
-                                    <label className={labelClass}>New Groq API Key</label>
+                                {aiProviderInput === "custom" && (
+                                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                                        <div className="space-y-1.5">
+                                            <label className={labelClass}>Custom Provider Name</label>
+                                            <input
+                                                type="text"
+                                                value={aiProviderNameInput}
+                                                onChange={(e) => setAiProviderNameInput(e.target.value)}
+                                                className={fieldClass}
+                                                placeholder="e.g. DeepSeek, Ollama"
+                                            />
+                                        </div>
+                                        <div className="space-y-1.5">
+                                            <label className={labelClass}>Base URL / Endpoint</label>
+                                            <input
+                                                type="text"
+                                                value={aiBaseUrlInput}
+                                                onChange={(e) => setAiBaseUrlInput(e.target.value)}
+                                                className={fieldClass}
+                                                placeholder="https://api.deepseek.com/v1"
+                                            />
+                                        </div>
+                                    </div>
+                                )}
+
+                                <div className="space-y-1.5">
+                                    <label className={labelClass}>
+                                        New API Key
+                                        {AI_PROVIDERS.find((p) => p.id === aiProviderInput)?.prefixHint && (
+                                            <span className="normal-case font-normal opacity-70 ml-1">
+                                                (e.g. {AI_PROVIDERS.find((p) => p.id === aiProviderInput)?.prefixHint})
+                                            </span>
+                                        )}
+                                    </label>
                                     <input
                                         type="password"
                                         required
-                                        value={groqApiKeyInput}
-                                        onChange={(e) => setGroqApiKeyInput(e.target.value)}
+                                        value={aiApiKeyInput}
+                                        onChange={(e) => setAiApiKeyInput(e.target.value)}
                                         className={fieldClass}
-                                        placeholder="gsk_..."
+                                        placeholder={
+                                            AI_PROVIDERS.find((p) => p.id === aiProviderInput)?.placeholder ||
+                                            "Enter API key..."
+                                        }
                                         autoComplete="off"
                                     />
                                     <p className="text-[11px] text-foreground-muted">
-                                        Enter a valid Groq API key (starts with <code className="font-mono text-(--vb-blue-bright)">gsk_</code>).
+                                        Supports OpenAI, Groq, Gemini, Claude, or Custom endpoints.
                                     </p>
                                 </div>
 
                                 <div className="flex items-center justify-between gap-3 pt-4 border-t border-border">
-                                    {groqModalOrg.currentKeyMasked ? (
+                                    {aiKeyModalOrg.currentKeyMasked ? (
                                         <button
                                             type="button"
-                                            onClick={deleteGroqKey}
-                                            disabled={groqKeySaving || groqKeyDeleting}
+                                            onClick={deleteAiKey}
+                                            disabled={aiKeySaving || aiKeyDeleting}
                                             className="btn-secondary rounded-xl px-4 py-2.5 text-sm min-h-10 text-error hover:bg-error-muted disabled:opacity-50 inline-flex items-center gap-1.5"
                                         >
-                                            {groqKeyDeleting ? (
+                                            {aiKeyDeleting ? (
                                                 <Loader2 size={14} className="animate-spin" />
                                             ) : (
                                                 <Trash2 size={14} />
@@ -1221,19 +1893,19 @@ function AdminsContent() {
                                     <div className="flex items-center gap-2">
                                         <button
                                             type="button"
-                                            onClick={closeGroqModal}
-                                            disabled={groqKeySaving || groqKeyDeleting}
+                                            onClick={closeAiKeyModal}
+                                            disabled={aiKeySaving || aiKeyDeleting}
                                             className="btn-secondary rounded-xl px-4 py-2.5 text-sm min-h-10 disabled:opacity-50"
                                         >
                                             Cancel
                                         </button>
                                         <button
                                             type="submit"
-                                            disabled={groqKeySaving || groqKeyDeleting}
+                                            disabled={aiKeySaving || aiKeyDeleting}
                                             className="btn-primary rounded-xl px-5 py-2.5 text-sm inline-flex items-center gap-2 min-h-10 disabled:opacity-50"
                                         >
-                                            {groqKeySaving && <Loader2 size={14} className="animate-spin" />}
-                                            {groqKeySaving ? "Saving…" : "Save Groq Key"}
+                                            {aiKeySaving && <Loader2 size={14} className="animate-spin" />}
+                                            {aiKeySaving ? "Saving…" : "Save Key"}
                                         </button>
                                     </div>
                                 </div>

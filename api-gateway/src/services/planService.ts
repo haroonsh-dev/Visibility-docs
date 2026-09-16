@@ -176,6 +176,18 @@ export async function getOrgEntitlement(
             isFreeTier: false,
         };
     }
+    if (organizationId) {
+        const org = await Organization.findOne({ organizationId }).select('allowedAgents subscriptionPlan').lean();
+        if (org?.allowedAgents?.length) {
+            return {
+                agentIds: org.allowedAgents,
+                storageGb: pricing.freeStorageGb ?? 10,
+                subscription: null,
+                planLabel: org.subscriptionPlan || 'Custom',
+                isFreeTier: false,
+            };
+        }
+    }
     return {
         agentIds: pricing.freeAgentIds?.length ? pricing.freeAgentIds : ['other_agent'],
         storageGb: pricing.freeStorageGb ?? 1,

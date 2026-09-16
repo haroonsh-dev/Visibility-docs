@@ -11,6 +11,8 @@ import {
     updateAdminStatus,
     updateOrganizationGroqKey,
     deleteOrganizationGroqKey,
+    updateOrganizationAiKey,
+    deleteOrganizationAiKey,
 } from '../controllers/superAdminController';
 import {
     approvePlanRequest,
@@ -41,6 +43,9 @@ router.get('/organizations', listOrganizations);
 router.post('/organizations/:orgId/groq-key', updateOrganizationGroqKey);
 router.put('/organizations/:orgId/groq-key', updateOrganizationGroqKey);
 router.delete('/organizations/:orgId/groq-key', deleteOrganizationGroqKey);
+router.post('/organizations/:orgId/ai-key', updateOrganizationAiKey);
+router.put('/organizations/:orgId/ai-key', updateOrganizationAiKey);
+router.delete('/organizations/:orgId/ai-key', deleteOrganizationAiKey);
 router.get('/documents', listAllDocuments);
 router.get('/teams', listAllTeams);
 
