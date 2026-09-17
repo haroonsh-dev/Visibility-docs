@@ -700,6 +700,7 @@ function DocumentsContent() {
 
             {allowUpload && classifyQueue.length > 0 && (
                 <ClassifyAgentPopup
+                    key={classifyQueue[0].documentId}
                     doc={classifyQueue[0]}
                     queueLen={classifyQueue.length}
                     defaultAgent={preferredAgent || undefined}

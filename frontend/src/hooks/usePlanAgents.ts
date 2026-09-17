@@ -36,9 +36,11 @@ export function usePlanAgents() {
             const data = await apiRequest("/docs/plans/subscription");
             const ent = data?.data?.entitlement;
             const effective: string[] = ent?.agentIds || [];
+            const withOther = effective.includes("other_agent") ? effective : [...effective, "other_agent"];
             const org: string[] = ent?.orgAgentIds || effective;
-            setAllowedIds(effective.length ? effective : ["other_agent"]);
-            setOrgAllowedIds(org.length ? org : ["other_agent"]);
+            const orgWithOther = org.includes("other_agent") ? org : [...org, "other_agent"];
+            setAllowedIds(withOther);
+            setOrgAllowedIds(orgWithOther);
         } catch {
             setAllowedIds(["other_agent"]);
             setOrgAllowedIds(["other_agent"]);
@@ -69,7 +71,7 @@ export function usePlanAgents() {
     const isAgentAllowed = useCallback(
         (agentId: string) => {
             if (role === "superAdmin") return true;
-            if (!agentId) return true;
+            if (!agentId || agentId === "other_agent") return true;
             // Until entitlement loads, do not block uploads/classify
             if (loading || allowedIds === null) return true;
             return allowedIds.includes(agentId);

@@ -179,8 +179,10 @@ export async function getOrgEntitlement(
     if (organizationId) {
         const org = await Organization.findOne({ organizationId }).select('allowedAgents subscriptionPlan').lean();
         if (org?.allowedAgents?.length) {
+            const agentSet = new Set(org.allowedAgents);
+            agentSet.add('other_agent');
             return {
-                agentIds: org.allowedAgents,
+                agentIds: Array.from(agentSet),
                 storageGb: pricing.freeStorageGb ?? 10,
                 subscription: null,
                 planLabel: org.subscriptionPlan || 'Custom',
@@ -228,7 +230,7 @@ export async function assertStorageAvailable(
 }
 
 export function isAgentAllowed(entitlement: OrgEntitlement, agentId: string | null | undefined): boolean {
-    if (!agentId) return true;
+    if (!agentId || agentId === 'other_agent') return true;
     return entitlement.agentIds.includes(agentId);
 }
 
