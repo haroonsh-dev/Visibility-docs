@@ -86,7 +86,13 @@ def _save_bytes_to_shared_storage(
     root = resolve_shared_storage_root()
     org_segment = organization_id or "default"
     dest_dir = os.path.join(root, "orgs", org_segment, "incoming")
-    os.makedirs(dest_dir, exist_ok=True)
+    try:
+        os.makedirs(dest_dir, exist_ok=True)
+    except Exception:
+        fallback_root = os.path.abspath(settings.UPLOAD_DIR or "uploads")
+        dest_dir = os.path.join(fallback_root, "orgs", org_segment, "incoming")
+        os.makedirs(dest_dir, exist_ok=True)
+        root = fallback_root
 
     local_path = os.path.abspath(os.path.join(dest_dir, filename))
     with open(local_path, "wb") as f:

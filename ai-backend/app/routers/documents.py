@@ -108,13 +108,38 @@ async def upload_document(
         try:
             file_info = file_info_from_local_path(local_file_path.strip(), organization_id, source_name)
             print(f"[UPLOAD] Using shared file: {file_info.get('file_path')} (hash: {file_info.get('file_hash', '?')[:16]}...)")
-        except FileNotFoundError as e:
-            raise HTTPException(status_code=404, detail=str(e))
-        except ValueError as e:
-            raise HTTPException(status_code=400, detail=str(e))
+        except (FileNotFoundError, ValueError) as e:
+            if file and file.filename:
+                logger.warning(
+                    f"[UPLOAD] Shared storage path '{local_file_path}' not accessible in this container ({e}). "
+                    f"Falling back to HTTP stream upload."
+                )
+                try:
+                    await file.seek(0)
+                    file_info = await save_upload_file(file, organization_id)
+                    print(f"[UPLOAD] Fallback file saved: {file_info.get('file_path', '?')} (hash: {file_info.get('file_hash', '?')[:16]}...)")
+                except Exception as save_err:
+                    logger.error(f"Failed to save fallback upload file: {save_err}\n{traceback.format_exc()}")
+                    raise HTTPException(status_code=500, detail=f"Failed to save fallback file: {str(save_err)}")
+            else:
+                status_code = 404 if isinstance(e, FileNotFoundError) else 400
+                raise HTTPException(status_code=status_code, detail=str(e))
         except Exception as e:
-            logger.error(f"Failed to read shared file: {e}\n{traceback.format_exc()}")
-            raise HTTPException(status_code=500, detail=f"Failed to read shared file: {str(e)}")
+            if file and file.filename:
+                logger.warning(
+                    f"[UPLOAD] Error reading shared storage file '{local_file_path}' ({e}). "
+                    f"Falling back to HTTP stream upload."
+                )
+                try:
+                    await file.seek(0)
+                    file_info = await save_upload_file(file, organization_id)
+                    print(f"[UPLOAD] Fallback file saved: {file_info.get('file_path', '?')} (hash: {file_info.get('file_hash', '?')[:16]}...)")
+                except Exception as save_err:
+                    logger.error(f"Failed to save fallback upload file: {save_err}\n{traceback.format_exc()}")
+                    raise HTTPException(status_code=500, detail=f"Failed to save fallback file: {str(save_err)}")
+            else:
+                logger.error(f"Failed to read shared file: {e}\n{traceback.format_exc()}")
+                raise HTTPException(status_code=500, detail=f"Failed to read shared file: {str(e)}")
     elif file and file.filename:
         if not is_allowed_file(file.filename):
             print(f"[UPLOAD] REJECTED - unsupported type: {file.filename}")

@@ -279,7 +279,14 @@ export async function uploadDocumentToAi(params: {
     const form = new FormData();
     form.append('organization_id', params.organizationId);
     form.append('title', params.title || params.originalFilename);
-    form.append('local_file_path', path.resolve(params.filePath));
+    const resolvedPath = path.resolve(params.filePath);
+    form.append('local_file_path', resolvedPath);
+    if (fs.existsSync(resolvedPath)) {
+        form.append('file', fs.createReadStream(resolvedPath), {
+            filename: params.originalFilename || path.basename(resolvedPath),
+            contentType: params.mimeType || 'application/octet-stream',
+        });
+    }
     if (params.phase3Agent) form.append('phase3_agent', params.phase3Agent);
     if (params.uploadedBy) form.append('uploaded_by', params.uploadedBy);
     if (params.allowedAgents?.length) {

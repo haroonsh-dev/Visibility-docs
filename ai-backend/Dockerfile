@@ -45,7 +45,7 @@ RUN --mount=type=cache,target=/root/.cache/huggingface \
 
 COPY . .
 
-RUN mkdir -p /app/uploads /app/processed
+RUN mkdir -p /app/uploads /app/processed /shared-storage
 
 EXPOSE 8000
 
