@@ -150,10 +150,10 @@ HEURISTIC_RULES = [
         "finance_agent",
         "invoice",
         [
-            "invoice", "subtotal", "tax", "total", "amount due", "due date",
-            "invoice #", "inv-", "tax invoice", "bill to", "ship to",
-            "payment terms", "net 30", "unit price", "quantity", "line items",
-            "gst", "grand total",
+            "invoice", "invoice date", "tax invoice", "sales invoice", "commercial invoice",
+            "invoice #", "inv-", "bill to", "ship to", "amount due", "subtotal", "due date",
+            "tax amount", "payment terms", "payment method", "unit price", "line items",
+            "gst", "grand total", "total amount",
             "رسید", "بل", "ٹیکس", "رقم", "واجب الادا", "تاریخ", "انوائس",
         ],
     ),
@@ -164,8 +164,122 @@ HEURISTIC_RULES = [
             "balance sheet", "income statement", "profit & loss", "p&l",
             "cash flow", "assets", "liabilities", "equity", "revenue",
             "expenses", "net profit", "gross margin", "operating income",
-            "financial summary", "financial statement",
+            "financial summary", "financial statement", "financial position",
+            "finance position", "accounts payable", "accounts receivable",
+            "ap outstanding", "ar outstanding", "net payable", "net receivable",
+            "aging report", "aging summary", "aging analysis", "aging", "net position",
+            "total receivables", "total payables", "ap aging", "ar aging",
+            "receivable", "receivables", "payable", "payables", "trial balance", "general ledger",
+            "financial report", "finance report", "billed", "collected",
             "مالی گوشوارہ", "آمدنی", "اخراجات", "منافع",
+        ],
+    ),
+    (
+        "finance_agent",
+        "bank_statement",
+        [
+            "bank statement", "account statement", "opening balance", "closing balance",
+            "account number", "iban", "statement period", "debit", "credit",
+            "withdrawals", "deposits", "clearing", "bank balance",
+        ],
+    ),
+    (
+        "finance_agent",
+        "expense_report",
+        [
+            "expense report", "expense claim", "reimbursement", "travel expense",
+            "meal expense", "expense summary", "employee expense", "out of pocket",
+        ],
+    ),
+    (
+        "finance_agent",
+        "payment_receipt",
+        [
+            "payment receipt", "receipt #", "paid by", "received from",
+            "payment confirmation", "transaction receipt", "receipt voucher", "proof of payment",
+        ],
+    ),
+    (
+        "finance_agent",
+        "tax_document",
+        [
+            "tax return", "income tax", "sales tax return", "withholding tax",
+            "tax deduction certificate", "fbr", "irs", "tax year", "form 1040", "tax assessment",
+        ],
+    ),
+    (
+        "finance_agent",
+        "budget",
+        [
+            "budget plan", "budget allocation", "budget report", "annual budget",
+            "fiscal year budget", "projected budget", "departmental budget",
+        ],
+    ),
+    (
+        "hr_agent",
+        "offer_letter",
+        [
+            "offer letter", "job offer", "employment offer", "pleased to offer",
+            "terms of offer", "offer of employment", "appointment offer", "joining date",
+            "starting salary", "remuneration package", "offer summary", "position and duties",
+        ],
+    ),
+    (
+        "hr_agent",
+        "experience_letter",
+        [
+            "experience letter", "experience certificate", "relieving letter",
+            "service certificate", "to whom it may concern", "was employed with",
+            "employment certificate", "worked with us", "served as", "tenure with",
+        ],
+    ),
+    (
+        "hr_agent",
+        "employment_contract",
+        [
+            "employment contract", "employment agreement", "contract of employment",
+            "terms of employment", "appointment agreement",
+        ],
+    ),
+    (
+        "hr_agent",
+        "payroll",
+        [
+            "payroll", "pay slip", "payslip", "salary slip", "wage register",
+            "basic salary", "allowances", "net pay", "gross pay", "deductions",
+        ],
+    ),
+    (
+        "hr_agent",
+        "hr_document",
+        [
+            "employee", "salary", "appraisal", "leave application",
+            "hr policy", "designation", "department", "training",
+            "manager", "employee id", "performance review", "appointment letter",
+            "ملازم", "تنخواہ", "چھٹی", "عہدہ", "شعبہ",
+        ],
+    ),
+    (
+        "hr_agent",
+        "resume",
+        [
+            "resume", "cv", "curriculum vitae", "work experience",
+            "education", "skills", "professional summary",
+            "employment history", "qualifications", "achievements",
+            "certifications", "objective", "projects", "technologies",
+            "personal details", "github", "linkedin",
+            "سوانح عمری", "تعلیم", "تجربہ", "مہارتیں", "اسناد",
+        ],
+    ),
+    (
+        "hr_agent",
+        "transcript",
+        [
+            "official transcript", "academic transcript", "transcript of records",
+            "grade point average", "cgpa", "sgpa", "marksheet", "marks sheet",
+            "result card", "controller of examinations", "registrar",
+            "roll number", "roll no", "course code", "credit hours",
+            "credits earned", "semester result", "grade report",
         ],
     ),
     (
@@ -174,7 +288,7 @@ HEURISTIC_RULES = [
         [
             "purchase order", "po number", "po-", "order date", "supplier",
             "vendor", "delivery date", "ship to", "requisition",
-            "payment terms", "net 30", "order quantity", "buyer",
+            "payment terms", "order quantity", "buyer",
             "آرڈر", "خریداری", "سپلائر", "ونڈر",
         ],
     ),
@@ -183,19 +297,16 @@ HEURISTIC_RULES = [
         "quotation",
         [
             "quotation", "quote", "quotation #", "price list", "valid until",
-            "offer", "estimate", "proposal", "unit price",
+            "price quote", "estimate", "price proposal", "unit price",
             "کوٹیشن", "اقتباس", "قیمت", "پیشکش",
         ],
     ),
     (
-        "hr_agent",
-        "hr_document",
+        "procurement_agent",
+        "delivery_note",
         [
-            "employee", "salary", "appraisal", "leave application",
-            "offer letter", "hr policy", "payroll", "designation",
-            "department", "training", "manager", "employee id",
-            "performance review", "appointment letter",
-            "ملازم", "تنخواہ", "چھٹی", "عہدہ", "شعبہ",
+            "delivery note", "dispatch note", "goods received note", "grn",
+            "packing slip", "delivery order", "bill of lading",
         ],
     ),
     (
@@ -211,17 +322,6 @@ HEURISTIC_RULES = [
         ],
     ),
     (
-        "hr_agent",
-        "resume",
-        [
-            "resume", "cv", "curriculum vitae", "work experience",
-            "education", "skills", "professional summary",
-            "employment history", "qualifications", "achievements",
-            "certifications", "objective",
-            "سوانح عمری", "تعلیم", "تجربہ", "مہارتیں", "اسناد",
-        ],
-    ),
-    (
         "compliance_agent",
         "audit_report",
         [
@@ -234,10 +334,18 @@ HEURISTIC_RULES = [
     ),
     (
         "compliance_agent",
+        "inspection_report",
+        [
+            "inspection report", "safety validation", "field inspection",
+            "site inspection", "inspection checklist", "safety report", "validation report",
+        ],
+    ),
+    (
+        "compliance_agent",
         "quality_report",
         [
             "quality report", "quality control", "qc", "quality assurance",
-            "qa", "inspection report", "defect", "pass rate", "fail rate",
+            "qa", "defect", "pass rate", "fail rate",
             "specification", "tolerance", "quality metrics",
             "کوالٹی", "معیار", "جانچ", "نقص",
         ],
@@ -283,51 +391,113 @@ HEURISTIC_RULES = [
             "ڈرائنگ", "خاکہ", "پیمائش", "طول و عرض",
         ],
     ),
-    (
-        "hr_agent",
-        "transcript",
-        [
-            "official transcript",
-            "academic transcript",
-            "transcript of records",
-            "grade point average",
-            "cgpa",
-            "sgpa",
-            "marksheet",
-            "marks sheet",
-            "result card",
-            "controller of examinations",
-            "registrar",
-            "roll number",
-            "roll no",
-            "course code",
-            "credit hours",
-            "credits earned",
-            "semester result",
-            "grade report",
-        ],
-    ),
 ]
 
 
 class ClassificationAgent:
     def _heuristic_classify(self, text: str, filename: str = "") -> dict:
-        haystack = f"{filename}\n{text}".lower()
+        import unicodedata
+        normalized_text = unicodedata.normalize("NFKD", text or "")
+        normalized_filename = unicodedata.normalize("NFKD", filename or "")
+        haystack = f"{normalized_filename}\n{normalized_text}".lower()
+        normalized_haystack = " ".join(haystack.replace("_", " ").replace("-", " ").split())
+
+        # Guard: technical / programming / database / academic lab material
+        from .resume_transcript_disambiguation import filename_suggests_resume
+        is_resume_filename = filename_suggests_resume(filename)
+
+        tech_markers = [
+            "lab manual", "lab assignment", "use universitydb", "select * from",
+            "primary key", "foreign key", "stored procedure", "create procedure",
+            "create table", "course outline", "credit hours", "semester examination",
+            "insert into", "varchar(", "alter table", "delimiter //",
+        ]
+        is_technical = not is_resume_filename and (
+            sum(1 for m in tech_markers if (m in haystack or m in normalized_haystack)) >= 2 or (
+                any(w in filename.lower() for w in ["lab", "assign", "outline", "syllabus", "adbms"])
+                and any(m in haystack for m in ["database", "sql", "stored procedure", "mongodb", "course", "lecture"])
+            )
+        )
+
+        if is_technical:
+            return {
+                "document_type": "other",
+                "agent_type": "other_agent",
+                "confidence": 0.35,
+                "reasoning": "Technical/academic material (database, programming, or course sheet)",
+                "language": "en",
+                "estimated_quality": "medium",
+            }
+
+        # Guard: Accounts Payable & Receivable Position / Aging reports vs single invoice
+        is_ap_ar_position = any(
+            k in normalized_haystack for k in [
+                "accounts payable", "accounts receivable", "aging analysis", "aging report",
+                "aging summary", "finance position", "financial position", "net position",
+                "total receivables", "total payables", "ap aging", "ar aging", "debtor aging"
+            ]
+        )
+
+        # Guard: HR experience certificate / employment letter vs compliance certificate
+        is_hr_cert = any(
+            k in normalized_haystack for k in [
+                "experience certificate", "experience letter", "relieving letter",
+                "service certificate", "was employed with", "employment certificate",
+                "training certificate"
+            ]
+        )
+
+        # Invoice anchor check: invoices must possess at least one primary billing anchor
+        invoice_anchors = [
+            "invoice", "inv-", "tax invoice", "bill to", "amount due",
+            "subtotal", "grand total", "invoice #", "amount payable", "total amount"
+        ]
+        has_invoice_anchor = any(a in normalized_haystack for a in invoice_anchors)
+
         best = None
         best_score = 0
 
         for agent_type, doc_type, keywords in HEURISTIC_RULES:
-            score = sum(1 for keyword in keywords if keyword in haystack)
+            # Prevent technical/programming labs from being falsely classified as HR docs
+            if is_technical and agent_type == "hr_agent" and doc_type in ("hr_document", "employee_record"):
+                continue
+
+            # If document is an AP/AR aging / financial position report, do NOT let single invoice win
+            if is_ap_ar_position and doc_type == "invoice":
+                continue
+
+            # Invoices require a genuine billing anchor
+            if doc_type == "invoice" and not has_invoice_anchor:
+                continue
+
+            # HR experience certificates belong to hr_agent, not compliance_agent
+            if is_hr_cert and agent_type == "compliance_agent" and doc_type == "certificate":
+                continue
+
+            score = sum(1 for keyword in keywords if (keyword in haystack or keyword in normalized_haystack))
+
+            # Strict requirement for resume: avoid classifying informational summaries having only "skills"
+            if doc_type == "resume":
+                from .resume_transcript_disambiguation import filename_suggests_resume
+                has_resume_name = filename_suggests_resume(filename)
+                resume_anchors = ["work experience", "professional experience", "curriculum vitae", "employment history", "career objective"]
+                has_anchors = sum(1 for a in resume_anchors if (a in haystack or a in normalized_haystack)) >= 1
+                if not (has_resume_name or has_anchors or score >= 3):
+                    continue
+
             if score > best_score:
                 best = (agent_type, doc_type)
                 best_score = score
 
-        if not best:
+        from .resume_transcript_disambiguation import filename_suggests_resume
+        is_resume_filename = filename_suggests_resume(filename)
+
+        if not best or (best_score < 2 and not (is_resume_filename and best[1] == "resume")) or (is_technical and best[1] == "hr_document"):
             return {
                 "document_type": "other",
                 "agent_type": "other_agent",
-                "confidence": 0.15,
-                "reasoning": "Heuristic fallback did not find a strong match",
+                "confidence": 0.25 if is_technical else 0.15,
+                "reasoning": "Technical/academic material not matching specific enterprise document types" if is_technical else "Heuristic fallback did not find a strong match",
                 "language": "en",
                 "estimated_quality": "low",
             }
@@ -336,13 +506,13 @@ class ClassificationAgent:
         confidence = min(0.95, 0.35 + (best_score * 0.12))
         return reconcile_resume_transcript_classification(
             {
-            "document_type": doc_type,
-            "agent_type": agent_type,
-            "confidence": confidence,
-            "reasoning": f"Heuristic fallback matched {best_score} keyword groups for {agent_type}",
-            "language": "en",
-            "estimated_quality": "medium",
-        },
+                "document_type": doc_type,
+                "agent_type": agent_type,
+                "confidence": confidence,
+                "reasoning": f"Heuristic fallback matched {best_score} keyword groups for {agent_type}",
+                "language": "en",
+                "estimated_quality": "medium",
+            },
             text,
             filename,
         )

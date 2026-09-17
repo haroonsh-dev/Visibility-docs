@@ -308,40 +308,74 @@ export function resolveDocAgent(doc: {
     classification?: string | null;
     metadata?: { phase3Agent?: string; naturalAgent?: string } | null;
 }): string {
-    const fromName = inferDocTypeFromFilename(doc.originalFilename || "");
-    if (fromName && DOC_TYPE_TO_AGENT[fromName] && DOC_TYPE_TO_AGENT[fromName] !== "other_agent") {
-        return DOC_TYPE_TO_AGENT[fromName];
-    }
+    // 1. Explicit assigned or clamped agent on metadata
+    if (doc.metadata?.phase3Agent) return doc.metadata.phase3Agent;
+    if (doc.phase3_agent) return doc.phase3_agent;
+
+    // 2. Concrete document classification from AI processing
     const docType = String(doc.document_type || doc.classification || "")
         .trim()
         .toLowerCase()
         .replace(/[\s-]+/g, "_");
     const cls = docType === "cv" || docType === "curriculum_vitae" ? "resume" : docType;
-    if (cls && cls !== "other" && DOC_TYPE_TO_AGENT[cls]) return DOC_TYPE_TO_AGENT[cls];
+    if (cls && cls !== "other" && cls !== "unclassified" && DOC_TYPE_TO_AGENT[cls]) {
+        return DOC_TYPE_TO_AGENT[cls];
+    }
+
+    // 3. Filename inference for pre-classification / unclassified uploads
+    const fromName = inferDocTypeFromFilename(doc.originalFilename || "");
+    if (fromName && DOC_TYPE_TO_AGENT[fromName] && DOC_TYPE_TO_AGENT[fromName] !== "other_agent") {
+        return DOC_TYPE_TO_AGENT[fromName];
+    }
+
     if (doc.metadata?.naturalAgent) return doc.metadata.naturalAgent;
-    if (doc.metadata?.phase3Agent) return doc.metadata.phase3Agent;
-    if (doc.phase3_agent) return doc.phase3_agent;
     if (/\.(xlsx?|csv|tsv|ods)$/i.test(doc.originalFilename || "")) return "finance_agent";
     return "other_agent";
 }
 
 export function inferDocTypeFromFilename(filename: string): string | null {
     const name = filename.toLowerCase().replace(/\.[^.]+$/, "");
+
+    // Technical / academic materials -> other
+    if (
+        name.includes("database") ||
+        name.includes("adbms") ||
+        name.includes("lab") ||
+        name.includes("assignment") ||
+        name.includes("outline") ||
+        name.includes("syllabus") ||
+        name.includes("fluency")
+    ) {
+        return "other";
+    }
+
     // Specific HR / finance cues before broad "contract" / "certificate" matches
     if (/(^|[^a-z0-9])(cv|resume|curriculum)([^a-z0-9]|$)/.test(name) || /[_-]cv$/.test(name)) {
         return "resume";
     }
     if (name.includes("payroll")) return "payroll";
-    if (name.includes("offer") && name.includes("letter")) return "offer_letter";
+    if (name.includes("offer") && (name.includes("letter") || name.includes("job"))) return "offer_letter";
+    if (name.includes("experience") && (name.includes("letter") || name.includes("certificate"))) return "experience_letter";
     if (name.includes("employment") && name.includes("contract")) return "employment_contract";
     if (name.includes("leave")) return "leave_application";
     if (name.includes("joining") && name.includes("letter")) return "joining_letter";
     if (name.includes("internship") && name.includes("letter")) return "internship_letter";
     if (name.includes("training") && name.includes("certificate")) return "training_certificate";
     if (name.includes("transcript")) return "transcript";
+    if (name.includes("finance") && (name.includes("position") || name.includes("report"))) return "financial_statement";
+    if (name.includes("financial") && name.includes("statement")) return "financial_statement";
     if (name.includes("invoice")) return "invoice";
     if (name.includes("bank") && name.includes("statement")) return "bank_statement";
     if (name.includes("expense")) return "expense_report";
+    if (name.includes("receipt")) return "payment_receipt";
+    if (name.includes("tax")) return "tax_document";
+    if (name.includes("budget")) return "budget";
+    if (name.includes("audit") && name.includes("report")) return "audit_report";
+    if (name.includes("compliance") && name.includes("report")) return "audit_report";
+    if (name.includes("quality") && name.includes("report")) return "quality_report";
+    if (name.includes("inspection") || (name.includes("safety") && name.includes("validation"))) return "inspection_report";
+    if (name.includes("maintenance") || name.includes("repair")) return "maintenance_report";
+    if (name.includes("drawing") || name.includes("schematic") || name.includes("blueprint")) return "engineering_drawing";
     if (name.includes("nda") || name.includes("non-disclosure") || name.includes("non_disclosure")) {
         return "nda";
     }
@@ -351,6 +385,7 @@ export function inferDocTypeFromFilename(filename: string): string | null {
     if (name.includes("contract") || name.includes("agreement")) return "contract";
     if (name.includes("quotation") || /(^|[^a-z0-9])quote([^a-z0-9]|$)/.test(name)) return "quotation";
     if (name.includes("purchase") || /(^|[^a-z0-9])po([^a-z0-9]|$)/.test(name)) return "purchase_order";
+    if (name.includes("delivery") && name.includes("note")) return "delivery_note";
     if (name.includes("rfq")) return "rfq";
     if (name.includes("certificate")) return "certificate";
     if (/(^|[^a-z0-9])sop([^a-z0-9]|$)/.test(name)) return "sop";

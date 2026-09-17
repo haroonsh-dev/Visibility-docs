@@ -236,9 +236,11 @@ function DocumentsContent() {
     const activeSort = SORT_PRESETS.find((s) => s.value === sortPreset) || SORT_PRESETS[0];
     const applySearch = () => { setQ(searchInput); setPage(1); };
 
-    const load = useCallback(async () => {
+    const load = useCallback(async (opts?: { silent?: boolean } | unknown) => {
         // Keep previous rows visible while refreshing — avoids blank flash on navigation.
-        setLoading(true); setError(null);
+        const isSilent = typeof opts === "object" && opts !== null && "silent" in opts && Boolean((opts as any).silent);
+        if (!isSilent) setLoading(true);
+        setError(null);
         try {
             const limit = viewMode === "tree" ? 200 : pageLimit;
             const params = new URLSearchParams({
@@ -257,7 +259,9 @@ function DocumentsContent() {
             setDocs(data?.data?.documents || []);
             setPagination(data?.data?.pagination || { page: 1, limit: 10, total: 0, totalPages: 0 });
         } catch (e: any) { setError(e.message || "Failed to load documents"); }
-        finally { setLoading(false); }
+        finally {
+            if (!isSilent) setLoading(false);
+        }
     }, [page, pageLimit, q, activeSort.sortBy, activeSort.sortOrder, scoreFilter, scopeFilter, typeFilter, viewMode]);
 
     useEffect(() => { load(); }, [load]);
@@ -340,14 +344,14 @@ function DocumentsContent() {
                     metadata: u.metadata ? { ...(d.metadata || {}), ...u.metadata } : d.metadata,
                 };
             }));
-        }, 4000);
+        }, 5000);
         return () => clearInterval(interval);
     }, [processingDocIds.join(","), load]);
 
     const pollUntilTerminal = async (documentId: string): Promise<"done" | "error"> => {
-        for (let i = 0; i < 90; i++) {
+        for (let i = 0; i < 60; i++) {
             try { const data = await apiRequest(`/docs/documents/${documentId}/processing`); const status = data?.data?.status; if (status === "ready") return "done"; if (status === "failed") return "error"; } catch { /* retry */ }
-            await new Promise((r) => setTimeout(r, 2500));
+            await new Promise((r) => setTimeout(r, 4000));
         }
         return "error";
     };
@@ -447,7 +451,7 @@ function DocumentsContent() {
                     const form = new FormData(); form.append("file", pf.file);
                     if (batchAgent) form.append("phase3Agent", batchAgent);
                     if (batchProvider) form.append("aiProvider", batchProvider);
-                    const data = await apiRequest("/docs/documents", { method: "POST", body: form });
+                    const data = await apiRequest("/docs/documents", { method: "POST", body: form, timeoutMs: 180_000 });
                     const doc = data?.data?.document;
                     const failed = doc?.status === "failed" || !!doc?.aiErrorMessage;
                     if (doc?.documentId && !failed) processingIds.push(doc.documentId);
@@ -482,8 +486,30 @@ function DocumentsContent() {
         }, 8000);
     };
 
-    const onDrop = (e: React.DragEvent) => { e.preventDefault(); setDragOver(false); if (e.dataTransfer.files?.length) addFilesToQueue(e.dataTransfer.files); };
-    const remove = async (id: string, name: string) => { if (!confirm(`Delete "${name}" and its folder permanently?`)) return; try { await apiRequest(`/docs/documents/${id}`, { method: "DELETE" }); await load(); } catch (e: any) { setError(e.message || "Delete failed"); } };
+    const onDrop = (e: React.DragEvent) => {
+        e.preventDefault();
+        setDragOver(false);
+        if (e.dataTransfer.files?.length) addFilesToQueue(e.dataTransfer.files);
+    };
+
+    const remove = async (id: string, name: string) => {
+        if (!confirm(`Delete "${name}" and its folder permanently?`)) return;
+        const prevDocs = docs;
+        const prevPagination = pagination;
+        // Instantly remove from table UI (0ms delay)
+        setDocs((prev) => prev.filter((d) => d.documentId !== id));
+        setPagination((prev) => ({ ...prev, total: Math.max(0, prev.total - 1) }));
+        setToast(`Deleted "${name}"`);
+        try {
+            await apiRequest(`/docs/documents/${id}`, { method: "DELETE" });
+            // Silently verify in background without showing full-page loading spinner
+            await load({ silent: true });
+        } catch (e: any) {
+            setDocs(prevDocs);
+            setPagination(prevPagination);
+            setError(e.message || "Delete failed");
+        }
+    };
 
     const openBulkDelete = async () => {
         setBulkOpen(true);
@@ -586,7 +612,7 @@ function DocumentsContent() {
             setToast(data?.message || `Deleted ${deleted} document(s)`);
             setBulkOpen(false);
             setBulkPreview(null);
-            await load();
+            await load({ silent: true });
         } catch (e: any) {
             setBulkError(e.message || "Bulk delete failed");
         } finally {

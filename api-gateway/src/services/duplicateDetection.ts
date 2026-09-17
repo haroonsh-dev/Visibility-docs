@@ -35,10 +35,24 @@ async function groupsByContentHash(filter: Record<string, unknown>): Promise<Dup
     ]);
 }
 
+const DUP_CACHE_TTL_MS = 10_000;
+const duplicateCache = new Map<string, { time: number; sizes: Map<string, number> }>();
+
+export function invalidateDuplicateCache(): void {
+    duplicateCache.clear();
+}
+
 /** Map each documentId to how many duplicates share its fingerprint (including itself). */
 export async function getDuplicateGroupSizes(
     filter: Record<string, unknown>
 ): Promise<Map<string, number>> {
+    const cacheKey = JSON.stringify(filter || {});
+    const now = Date.now();
+    const cached = duplicateCache.get(cacheKey);
+    if (cached && now - cached.time < DUP_CACHE_TTL_MS) {
+        return cached.sizes;
+    }
+
     const sizes = new Map<string, number>();
     const [byNameSize, byHash] = await Promise.all([
         groupsByNameAndSize(filter),
@@ -51,6 +65,9 @@ export async function getDuplicateGroupSizes(
             sizes.set(id, Math.max(prev, group.count));
         }
     }
+
+    if (duplicateCache.size > 100) duplicateCache.clear();
+    duplicateCache.set(cacheKey, { time: now, sizes });
     return sizes;
 }
 

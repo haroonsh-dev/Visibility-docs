@@ -7,6 +7,7 @@ import DocumentChunk from '../models/DocumentChunk';
 import type { AIProvider } from '../models/ApiKey';
 import { isAllowedFile, sanitizeFilename } from '../utils/fileValidation';
 import { AuthUser, canDeleteDocument } from './accessScope';
+import { invalidateDuplicateCache } from './duplicateDetection';
 import {
     AiUploadResult,
     deleteDocumentFromAi,
@@ -429,16 +430,19 @@ export async function deleteDocumentFully(
     storagePath: string,
     options?: { pythonDocumentId?: string | null; aiOrgId?: string }
 ) {
-    if (options?.pythonDocumentId && options.aiOrgId && isAiServiceEnabled()) {
-        try {
-            await deleteDocumentFromAi(options.pythonDocumentId, options.aiOrgId);
-        } catch (e: any) {
-            logger.warn(`AI delete failed for ${documentId}: ${e.message}`);
-        }
-    }
     deleteDocumentFolder(storagePath);
-    await DocumentChunk.deleteMany({ documentId });
-    await Document.deleteOne({ documentId });
+    await Promise.all([
+        DocumentChunk.deleteMany({ documentId }),
+        Document.deleteOne({ documentId }),
+    ]);
+    invalidateDuplicateCache();
+
+    // Non-blocking: clean up AI backend and Pinecone vectors in background so user doesn't wait
+    if (options?.pythonDocumentId && options.aiOrgId && isAiServiceEnabled()) {
+        deleteDocumentFromAi(options.pythonDocumentId, options.aiOrgId).catch((e: any) => {
+            logger.warn(`AI delete failed for ${documentId}: ${e.message}`);
+        });
+    }
 }
 
 export interface UploadFileInput {
@@ -702,6 +706,7 @@ export async function saveUploadedFile(
         logger.warn(`Initial visibility assignment failed for ${doc.documentId}: ${e?.message || e}`);
     }
 
+    invalidateDuplicateCache();
     const hasNotes =
         uploadNotes.replacedContentDuplicateId || uploadNotes.renamedFrom ? uploadNotes : undefined;
     return { doc, aiModelResponse, uploadNotes: hasNotes };

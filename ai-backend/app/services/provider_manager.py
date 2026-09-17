@@ -21,11 +21,11 @@ PROVIDERS_STATE_FILE = STATE_DIR / "providers_config.json"
 class ProviderConfig:
     """Configuration for a single AI provider."""
     def __init__(self, provider: str, api_key: str, model: str = "", base_url: str = "", label: str = ""):
-        self.provider = provider
-        self.api_key = api_key
-        self.model = model
-        self.base_url = base_url
-        self.label = label or provider.title()
+        self.provider = (provider or "").strip().lower()
+        self.api_key = (api_key or "").strip()
+        self.model = (model or "").strip()
+        self.base_url = (base_url or "").strip()
+        self.label = (label or provider.title()).strip()
 
     def to_dict(self) -> dict:
         return {
@@ -169,17 +169,23 @@ class ProviderManager:
     def get_fallback_provider(self, failed_provider: str) -> Optional[ProviderConfig]:
         """
         Get the next available provider after the failed one.
-        Used for automatic fallback when a provider hits rate limits.
+        Used for automatic fallback when a provider hits rate limits or is not configured.
         """
         active = self.get_active_providers()
+        if not active:
+            return None
+        failed_clean = (failed_provider or "").lower().strip()
         for i, p in enumerate(active):
-            if p.provider == failed_provider:
+            if p.provider == failed_clean:
                 if i + 1 < len(active):
                     return active[i + 1]
                 # Wrap around to the first provider (if multiple providers)
                 if len(active) > 1:
                     return active[0]
-        return None
+                return None
+        # If failed_provider was not in active, return first available alternative
+        candidates = [p for p in active if p.provider != failed_clean]
+        return candidates[0] if candidates else None
 
     def get_groq_key(self) -> str:
         """Get Groq API key configured from AI Settings."""

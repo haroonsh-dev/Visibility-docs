@@ -60,7 +60,7 @@ function buildApiUrl(endpoint: string): string {
 async function networkSafeFetch(
     url: string,
     options: RequestInit,
-    timeoutMs = 12_000
+    timeoutMs = 30_000
 ): Promise<Response> {
     try {
         const signal =
@@ -144,7 +144,7 @@ export async function apiRequest<T = any>(
             headers.set("Content-Type", "application/json");
         }
         if (accessToken) headers.set("Authorization", `Bearer ${accessToken}`);
-        return networkSafeFetch(url, { ...fetchOptions, headers }, timeoutMs ?? 12_000);
+        return networkSafeFetch(url, { ...fetchOptions, headers }, timeoutMs ?? 30_000);
     };
 
     let res = await doFetch(token);

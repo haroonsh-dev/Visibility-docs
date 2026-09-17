@@ -184,6 +184,18 @@ async def root():
     }
 
 
+@app.get("/json", tags=["status"])
+@app.get("/json/version", tags=["status"])
+async def json_version():
+    """Inspector probe endpoint to silence Chrome DevTools / IDE 404 errors."""
+    return {
+        "Browser": "Visibility Docs AI/1.0.0",
+        "Protocol-Version": "1.3",
+        "User-Agent": "visibility-docs-ai",
+        "V8-Version": "none",
+    }
+
+
 @app.get("/health", tags=["status"])
 async def health():
     from .database import _get_supabase, _use_supabase

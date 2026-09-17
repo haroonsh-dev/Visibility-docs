@@ -63,6 +63,14 @@ app.get('/', (_req, res) => {
     });
 });
 
+// Chrome DevTools / V8 inspector discovery probe endpoint
+app.get(['/json', '/json/version'], (_req, res) => {
+    res.json({
+        Browser: 'Visibility-Docs-API/1.0.0',
+        'Protocol-Version': '1.3',
+    });
+});
+
 app.use('/api/health', healthRoutes);
 app.use('/api/auth', authRoutes);
 app.get('/api/docs/documents/intelligence/all', authenticate, listAllDocumentIntelligence);

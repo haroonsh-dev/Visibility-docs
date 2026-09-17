@@ -78,9 +78,14 @@ Pick the agent that best matches the document's category:
 - **other_agent** — Anything that doesn't fit the above
 
 ## Disambiguation Rules (IMPORTANT)
+- **Invoice vs Financial Statement / Aging Report / AP & AR Position**: 
+  - An **invoice** is strictly a single transaction billing/payment document between two specific parties with an invoice number, vendor, customer, line items, and total due.
+  - Documents showing **Accounts Payable (AP)**, **Accounts Receivable (AR)**, **Financial Position**, **Aging Reports**, **Debtor / Creditor balances**, or balance sheets are **financial_statement** (under `finance_agent`), NEVER single invoices! Even if aging tables list individual invoice numbers as references in columns, the document as a whole is a **financial_statement**.
 - **Quote vs Invoice**: Invoices have TAX (GST/VAT/sales tax), TOTAL DUE, DUE DATE, payment request. Quotes have VALID-UNTIL date, no tax calculation, no payment request.
 - **Contract vs HR Document**: If it has "Agreement" header, formal legal clauses (governing law, jurisdiction, indemnity, termination), signatures at the end → contract. If it's an offer letter or employee policy with no formal legal clause structure → hr_document.
 - **Purchase Order vs Quotation**: PO is issued by the BUYER to request goods/services, has PO number, delivery address. Quotation is from the SELLER, has valid-until date, quote number.
+- **Technical / Educational Lab Assignments vs HR / Resume / Invoice**: Lab manuals, database exercises (SQL queries, stored procedures, triggers, MongoDB/relational schemas), coding tutorials, technical documentation, or coursework belong to **other** (`other_agent`), NOT `resume`, `hr_agent`, or `invoice`. Code variables or mock tables containing words like "employee", "total", or "skills" DO NOT make the document an HR document or invoice.
+- **AI / Technology / Framework Overviews vs Resume**: One-pagers, technology summaries, AI fluency overviews, or architectural briefs belong to **other** (`other_agent`), NOT `resume`. A `resume` is strictly a personal career CV of an individual applicant.
 - **Resume vs Transcript**: A Resume/CV details a person's professional work experience, summary, and skills. A Transcript is strictly an academic grade report from a university/school listing specific courses, credit hours, and GPA/marks. **If the filename contains CV, resume, or curriculum vitae, classify as resume unless the body is clearly an official university transcript (registrar, roll number, semester grade tables).** Education sections on a CV are NOT transcripts.
 - **Resume vs HR Document**: Resume focuses on an individual's work history, education, skills. HR document is about company policies, employee records, forms.
 - **Certificate vs Audit Report**: Certificate certifies compliance (has cert number, issuing body, issue/expiry dates). Audit report lists findings, observations, non-conformances.
