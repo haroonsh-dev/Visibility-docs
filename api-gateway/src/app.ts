@@ -20,6 +20,7 @@ import integrationsRoutes from './routes/integrations';
 import emailReportsRoutes from './routes/emailReports';
 import agentsToolsRoutes from './routes/agentsTools';
 import { agentApiPublicRouter, agentApiAdminRouter } from './routes/agentApi';
+import mcpSseRouter from './mcp/sse';
 import { errorHandler, notFound } from './middleware/errorHandler';
 import { authenticate } from './middleware/auth';
 import { listAllDocumentIntelligence, reprocessDocument } from './controllers/documentsController';
@@ -93,6 +94,15 @@ app.use('/api/docs/agents', agentsToolsRoutes);
 app.use('/api/docs/agent-api', agentApiAdminRouter);
 /** Public Agent Ask API for external apps (Bearer / X-Agent-Key). */
 app.use('/api/v1/agents', agentApiPublicRouter);
+/**
+ * MCP (Model Context Protocol) server — lets external AI clients (Claude
+ * Desktop, other MCP hosts) connect over SSE and call the 7 domain tools /
+ * resources / prompts. Was fully built (src/mcp/*) but never mounted, so no
+ * request ever reached it. Auth: same AgentApiToken (vdag_...) bearer key as
+ * /api/v1/agents above — GET /api/mcp/sse to open a session, POST
+ * /api/mcp/messages?sessionId=... to send JSON-RPC.
+ */
+app.use('/api/mcp', mcpSseRouter);
 
 app.use(notFound);
 app.use(errorHandler);
