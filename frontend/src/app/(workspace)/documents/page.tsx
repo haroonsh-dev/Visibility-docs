@@ -25,6 +25,7 @@ import { ACCEPT_ATTR, filterAllowedFiles, getFileTypeLabel } from "@/lib/fileVal
 import { usePermissions } from "@/context/PermissionsContext";
 import { getStoredUser } from "@/lib/authSession";
 import { usePlanAgents } from "@/hooks/usePlanAgents";
+import { ClassifyPendingTracker } from "@/lib/classifyPendingTracker";
 
 type DocItem = {
     documentId: string; originalFilename: string; mimeType: string; sizeBytes: number; status: string;
@@ -328,11 +329,8 @@ function DocumentsContent() {
                     updates[id] = next;
                     changed = true;
                     if (proc.status === "ready" || proc.status === "failed") becameReady = true;
-                    if (proc.status === "ready" && pendingClassifyIdsRef.current.has(id)) {
-                        pendingClassifyIdsRef.current.delete(id);
-                        queueClassifyPopup(id);
-                    } else if (proc.status === "failed") {
-                        pendingClassifyIdsRef.current.delete(id);
+                    if (proc.status === "ready" || proc.status === "failed") {
+                        if (pendingClassifyRef.current.resolve(id, proc.status)) queueClassifyPopup(id);
                     }
                     if (proc.status === "ready" || proc.status === "failed") {
                         // Resolve any staging-queue entry left showing "processing" from a
@@ -369,8 +367,8 @@ function DocumentsContent() {
             try {
                 const data = await apiRequest(`/docs/documents/${documentId}/processing`);
                 const status = data?.data?.status;
-                if (status === "ready") { pendingClassifyIdsRef.current.delete(documentId); return "done"; }
-                if (status === "failed") { pendingClassifyIdsRef.current.delete(documentId); return "error"; }
+                if (status === "ready") { pendingClassifyRef.current.resolve(documentId, "ready"); return "done"; }
+                if (status === "failed") { pendingClassifyRef.current.resolve(documentId, "failed"); return "error"; }
             } catch { /* retry */ }
             await new Promise((r) => setTimeout(r, 4000));
         }
@@ -420,7 +418,8 @@ function DocumentsContent() {
     const inFlightIdsRef = useRef<Set<string>>(new Set());
     // Docs that still need the classify popup once they reach "ready" — populated at
     // upload time, consumed by whichever poller (fast or background) sees readiness first.
-    const pendingClassifyIdsRef = useRef<Set<string>>(new Set());
+    // See lib/classifyPendingTracker.ts for the (unit-tested) state machine.
+    const pendingClassifyRef = useRef(new ClassifyPendingTracker());
 
     const removeFromQueue = (id: string) => setPendingFiles((prev) => prev.filter((p) => p.id !== id));
     const clearQueue = () => setPendingFiles([]);
@@ -498,7 +497,7 @@ function DocumentsContent() {
         await load();
 
         if (processingIds.length) {
-            processingIds.forEach((docId) => pendingClassifyIdsRef.current.add(docId));
+            processingIds.forEach((docId) => pendingClassifyRef.current.add(docId));
             await Promise.all(processingIds.map(async (docId) => {
                 const result = await pollUntilTerminal(docId);
                 if (result === "timeout") {

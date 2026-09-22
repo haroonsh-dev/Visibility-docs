@@ -6,7 +6,8 @@
     "dev": "env -u MallocStackLogging -u MallocStackLoggingNoCompact -u MallocStackLoggingLite -u MallocNanoZone next dev -p 3124",
     "build": "next build",
     "start": "next start -p 3124",
-    "lint": "eslint"
+    "lint": "eslint",
+    "test": "vitest run"
   },
   "dependencies": {
     "clsx": "^2.1.1",
@@ -31,6 +32,7 @@
     "eslint": "^9",
     "eslint-config-next": "16.1.6",
     "tailwindcss": "^4",
-    "typescript": "^5"
+    "typescript": "^5",
+    "vitest": "^3.2.4"
   }
 }
