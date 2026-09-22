@@ -698,6 +698,8 @@ function SettingsContent() {
                                             type="button"
                                             onClick={() => toggleShowKey(existing!.keyId)}
                                             className="text-foreground-muted hover:text-foreground transition-colors"
+                                            aria-label={showKeys[existing!.keyId] ? "Hide API key" : "Show API key"}
+                                            title={showKeys[existing!.keyId] ? "Hide API key" : "Show API key"}
                                         >
                                             {showKeys[existing!.keyId] ? <EyeOff size={13} /> : <Eye size={13} />}
                                         </button>
@@ -705,6 +707,8 @@ function SettingsContent() {
                                             type="button"
                                             onClick={() => deleteKey(existing!.keyId, existing!.label)}
                                             className="text-foreground-muted hover:text-red-400 transition-colors"
+                                            aria-label={`Delete ${existing!.label} API key`}
+                                            title={`Delete ${existing!.label} API key`}
                                         >
                                             <Trash2 size={13} />
                                         </button>

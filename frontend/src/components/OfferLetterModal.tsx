@@ -195,6 +195,15 @@ export default function OfferLetterModal({
         void loadPrefill();
     }, [open, loadPrefill, presentation]);
 
+    useEffect(() => {
+        if (presentation !== "modal" || !open) return;
+        const onKeyDown = (e: KeyboardEvent) => {
+            if (e.key === "Escape") onClose();
+        };
+        window.addEventListener("keydown", onKeyDown);
+        return () => window.removeEventListener("keydown", onKeyDown);
+    }, [presentation, open, onClose]);
+
     const update = (key: keyof OfferLetterForm, value: string | boolean) => {
         setForm((f) => {
             const next = { ...f, [key]: value };
@@ -364,7 +373,7 @@ export default function OfferLetterModal({
         <>
             <div className="flex items-start justify-between gap-3">
                 <div>
-                    <h2 className="text-lg font-semibold text-foreground flex items-center gap-2">
+                    <h2 id="offer-letter-modal-title" className="text-lg font-semibold text-foreground flex items-center gap-2">
                         <FileText size={18} className="text-(--vb-blue-bright)" />
                         Offer letter (Pakistan · 1 page)
                     </h2>
@@ -402,7 +411,12 @@ export default function OfferLetterModal({
                 aria-label="Close"
                 onClick={onClose}
             />
-            <div className="relative z-10 w-full max-w-lg max-h-[90vh] overflow-y-auto surface-card border border-border rounded-2xl shadow-xl p-5 sm:p-6 space-y-4">
+            <div
+                className="relative z-10 w-full max-w-lg max-h-[90vh] overflow-y-auto surface-card border border-border rounded-2xl shadow-xl p-5 sm:p-6 space-y-4"
+                role="dialog"
+                aria-modal="true"
+                aria-labelledby="offer-letter-modal-title"
+            >
                 {card}
             </div>
         </div>,

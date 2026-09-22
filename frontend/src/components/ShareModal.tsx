@@ -108,6 +108,15 @@ export default function ShareModal({ documentId, filename, currentDepartmentId, 
         }
     }, [open, reset, loadDepartments, loadMembers, loadShares]);
 
+    useEffect(() => {
+        if (!open) return;
+        const onKeyDown = (e: KeyboardEvent) => {
+            if (e.key === "Escape") onClose();
+        };
+        window.addEventListener("keydown", onKeyDown);
+        return () => window.removeEventListener("keydown", onKeyDown);
+    }, [open, onClose]);
+
     const share = async (payload: Record<string, unknown>) => {
         setSubmitting(true);
         setError(null);
@@ -198,6 +207,9 @@ export default function ShareModal({ documentId, filename, currentDepartmentId, 
             <div
                 className="w-full max-w-lg surface-card border border-border shadow-2xl flex flex-col max-h-[85vh]"
                 onClick={(e) => e.stopPropagation()}
+                role="dialog"
+                aria-modal="true"
+                aria-labelledby="share-modal-title"
             >
                 {/* Header */}
                 <div className="flex items-center justify-between px-5 py-4 border-b border-border">
@@ -206,7 +218,7 @@ export default function ShareModal({ documentId, filename, currentDepartmentId, 
                             <Share2 size={16} />
                         </div>
                         <div className="min-w-0">
-                            <h2 className="text-sm font-bold text-foreground">Share Document</h2>
+                            <h2 id="share-modal-title" className="text-sm font-bold text-foreground">Share Document</h2>
                             <p className="text-xs text-foreground-muted truncate">{filename}</p>
                         </div>
                     </div>

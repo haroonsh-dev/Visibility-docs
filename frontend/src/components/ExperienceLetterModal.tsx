@@ -157,6 +157,15 @@ export default function ExperienceLetterModal({
         void loadPrefill();
     }, [visible, loadPrefill, presentation, documentId]);
 
+    useEffect(() => {
+        if (presentation !== "modal" || !visible) return;
+        const onKeyDown = (e: KeyboardEvent) => {
+            if (e.key === "Escape") onClose();
+        };
+        window.addEventListener("keydown", onKeyDown);
+        return () => window.removeEventListener("keydown", onKeyDown);
+    }, [presentation, visible, onClose]);
+
     const update = (key: keyof ExperienceLetterForm, value: string) => {
         setForm((f) => ({ ...f, [key]: value }));
     };
@@ -328,7 +337,7 @@ export default function ExperienceLetterModal({
         <>
             <div className="flex items-start justify-between gap-3">
                 <div>
-                    <h2 className="text-lg font-semibold text-foreground flex items-center gap-2">
+                    <h2 id="experience-letter-modal-title" className="text-lg font-semibold text-foreground flex items-center gap-2">
                         <FileText size={18} className="text-(--vb-blue-bright)" />
                         Experience certificate (Pakistan · 1 page)
                     </h2>
@@ -368,7 +377,12 @@ export default function ExperienceLetterModal({
                 aria-label="Close"
                 onClick={onClose}
             />
-            <div className="relative z-10 w-full max-w-lg max-h-[90vh] overflow-y-auto surface-card border border-border rounded-2xl shadow-xl p-5 sm:p-6 space-y-4">
+            <div
+                className="relative z-10 w-full max-w-lg max-h-[90vh] overflow-y-auto surface-card border border-border rounded-2xl shadow-xl p-5 sm:p-6 space-y-4"
+                role="dialog"
+                aria-modal="true"
+                aria-labelledby="experience-letter-modal-title"
+            >
                 {card}
             </div>
         </div>,
