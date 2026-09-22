@@ -3,7 +3,7 @@
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Download, FileText, Loader2, RefreshCw, Send, Star, Trash2 } from "lucide-react";
+import { AlertTriangle, Download, FileText, Loader2, RefreshCw, Send, Star, Trash2 } from "lucide-react";
 import { apiRequest } from "@/lib/apiClient";
 import { inferDocTypeFromFilename } from "@/lib/documentAgents";
 import { appendAuthToken, getDocumentAiImageUrl } from "@/lib/documents";
@@ -193,6 +193,16 @@ export default function DocumentDetailPanel({
     const extracted = (ai?.extracted_data || null) as Record<string, unknown> | null;
     const extractions = Array.isArray(ai?.extractions) ? (ai?.extractions as Array<Record<string, unknown>>) : [];
     const tableExtractions = extractions.filter((ext) => String(ext?.extraction_type || "") === "table_extraction");
+    // The AI backend computes a confidence score per extraction (LLM self-reported
+    // + a heuristic blend) but nothing has surfaced it to a user before this —
+    // it was computed, stored, and never shown. Average the non-classification
+    // rows (the ones that produced `extracted`) as a document-level signal.
+    const dataConfidences = extractions
+        .filter((ext) => String(ext?.extraction_type || "") !== "classification" && typeof ext?.confidence === "number")
+        .map((ext) => ext.confidence as number);
+    const extractionConfidence = dataConfidences.length
+        ? dataConfidences.reduce((a, b) => a + b, 0) / dataConfidences.length
+        : null;
     const displayStatus = statusLabel(String(ai?.status || doc.status));
     const finished = isAnalysisFinished(ai, undefined, doc.status);
     const canReprocess =
@@ -615,7 +625,24 @@ export default function DocumentDetailPanel({
 
             {extracted && Object.keys(extracted).length > 0 && !showCv && (
                 <div className={`${cardClass} p-5 min-h-[40vh]`}>
-                    <p className={`text-sm font-semibold mb-3 ${colors.textPrimary}`}>Extracted Data</p>
+                    <div className="flex items-center justify-between gap-3 mb-3 flex-wrap">
+                        <p className={`text-sm font-semibold ${colors.textPrimary}`}>Extracted Data</p>
+                        {extractionConfidence != null && (
+                            <span
+                                title="AI-estimated confidence in the extracted field values. Low confidence means the model wasn't sure — verify these fields before relying on them."
+                                className={`inline-flex items-center gap-1.5 text-xs font-medium px-2.5 py-1 rounded-full border ${
+                                    extractionConfidence >= 0.75
+                                        ? "bg-emerald-500/10 text-emerald-400 border-emerald-500/30"
+                                        : extractionConfidence >= 0.5
+                                          ? "bg-amber-500/10 text-amber-400 border-amber-500/30"
+                                          : "bg-rose-500/10 text-rose-400 border-rose-500/30"
+                                }`}
+                            >
+                                {extractionConfidence < 0.5 && <AlertTriangle size={12} />}
+                                {Math.round(extractionConfidence * 100)}% extraction confidence
+                            </span>
+                        )}
+                    </div>
                     <pre className={`text-xs overflow-x-auto max-h-[60vh] font-mono ${colors.textMuted}`}>{JSON.stringify(extracted, null, 2)}</pre>
                 </div>
             )}
