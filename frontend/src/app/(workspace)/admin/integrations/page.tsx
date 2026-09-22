@@ -30,7 +30,7 @@ import {
     INGEST_AUTH_MODE_OPTIONS,
     shouldShowIngestAuthField,
 } from "@/lib/integrationIngestAuth";
-import { structuredRecordPushBodyExample } from "@/lib/integrationRecordIngest";
+import { structuredRecordPushBodyExample, buildCurlExample } from "@/lib/integrationRecordIngest";
 
 type Connection = {
     connectionId: string;
@@ -1957,6 +1957,73 @@ function IntegrationsContent() {
                                                 File ingest: multipart <code className="text-[10px]">-F file=@doc.pdf</code> · JSON{" "}
                                                 <code className="text-[10px]">{`{"fileUrl":"https://…/doc.pdf"}`}</code>
                                             </p>
+                                            <div className="space-y-1">
+                                                <p className="text-[11px] text-foreground-muted">
+                                                    Ready-to-run example — hand this to whoever configures the ERP/middleware side
+                                                </p>
+                                                <div className="flex gap-2 items-start">
+                                                    <pre className="flex-1 text-[10px] rounded-lg bg-white border border-border px-2.5 py-2 overflow-x-auto text-foreground-muted max-h-40 whitespace-pre-wrap break-all">
+                                                        {buildCurlExample({
+                                                            pushUrl: resolveConnectionPushUrl(),
+                                                            authMode: String(
+                                                                activeConn.config?.ingestAuthMode || activeConn.ingestAuthMode || "integration_key"
+                                                            ),
+                                                            authValue: resolveVisibleIngestKey(),
+                                                            basicUsername: String(
+                                                                activeConn.config?.ingestBasicUsername || ""
+                                                            ),
+                                                            customHeaderName: String(
+                                                                activeConn.config?.ingestCustomHeaderName || activeConn.ingestCustomHeaderName || ""
+                                                            ),
+                                                            agentId: String(
+                                                                form.phase3Agent ||
+                                                                    activeConn.config?.phase3Agent ||
+                                                                    (activeItem
+                                                                        ? getRecommendedAgentForIntegration(activeItem, String(form.useCase || ""))
+                                                                        : "")
+                                                            ),
+                                                        })}
+                                                    </pre>
+                                                    <button
+                                                        type="button"
+                                                        className="btn-secondary shrink-0 rounded-lg px-3 py-2 text-xs inline-flex items-center gap-1.5"
+                                                        onClick={() =>
+                                                            void copyText(
+                                                                buildCurlExample({
+                                                                    pushUrl: resolveConnectionPushUrl(),
+                                                                    authMode: String(
+                                                                        activeConn.config?.ingestAuthMode ||
+                                                                            activeConn.ingestAuthMode ||
+                                                                            "integration_key"
+                                                                    ),
+                                                                    authValue: resolveVisibleIngestKey(),
+                                                                    basicUsername: String(
+                                                                        activeConn.config?.ingestBasicUsername || ""
+                                                                    ),
+                                                                    customHeaderName: String(
+                                                                        activeConn.config?.ingestCustomHeaderName ||
+                                                                            activeConn.ingestCustomHeaderName ||
+                                                                            ""
+                                                                    ),
+                                                                    agentId: String(
+                                                                        form.phase3Agent ||
+                                                                            activeConn.config?.phase3Agent ||
+                                                                            (activeItem
+                                                                                ? getRecommendedAgentForIntegration(
+                                                                                      activeItem,
+                                                                                      String(form.useCase || "")
+                                                                                  )
+                                                                                : "")
+                                                                    ),
+                                                                })
+                                                            )
+                                                        }
+                                                    >
+                                                        <Copy size={14} />
+                                                        Copy
+                                                    </button>
+                                                </div>
+                                            </div>
                                             <div className="space-y-1">
                                                 <p className="text-[11px] text-foreground-muted">
                                                     Shared ingest URL (alternative)

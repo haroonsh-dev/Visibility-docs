@@ -102,3 +102,37 @@ export function structuredRecordPushBodyExample(agentId?: string): string {
 export function defaultAgentForRecordType(recordType: string): string | undefined {
     return STRUCTURED_RECORD_AGENT_MAP[recordType.trim().toLowerCase().replace(/[\s-]+/g, "_")];
 }
+
+export type IngestAuthMode = "integration_key" | "bearer_token" | "basic_auth" | "custom_header" | "query_key";
+
+/**
+ * One ready-to-run curl command for whoever configures the ERP/middleware side —
+ * matches api-gateway/src/services/integrationIngestAuth.ts exactly (header names,
+ * Bearer/Basic formats) so it's copy-paste-correct, not just illustrative.
+ */
+export function buildCurlExample(params: {
+    pushUrl: string;
+    authMode: string;
+    authValue?: string; // bearer token, or custom header secret
+    basicUsername?: string;
+    basicPassword?: string;
+    customHeaderName?: string;
+    agentId?: string;
+}): string {
+    const { pushUrl, authMode, authValue, basicUsername, basicPassword, customHeaderName, agentId } = params;
+    const url = pushUrl || "<push URL from Status tab>";
+    const lines = [`curl -X POST '${url}' \\`, `  -H 'Content-Type: application/json' \\`];
+
+    if (authMode === "bearer_token") {
+        lines.push(`  -H 'Authorization: Bearer ${authValue || "<bearer token from Status tab>"}' \\`);
+    } else if (authMode === "basic_auth") {
+        lines.push(`  -u '${basicUsername || "<username>"}:${basicPassword || "<password>"}' \\`);
+    } else if (authMode === "custom_header") {
+        lines.push(`  -H '${customHeaderName || "X-Api-Key"}: ${authValue || "<secret from Status tab>"}' \\`);
+    }
+    // integration_key / query_key modes: the ?key= already in the URL is all that's needed.
+
+    const body = structuredRecordPushBodyExample(agentId);
+    lines.push(`  -d '${body.replace(/'/g, "'\\''")}'`);
+    return lines.join("\n");
+}
