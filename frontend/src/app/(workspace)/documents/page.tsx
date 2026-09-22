@@ -328,6 +328,22 @@ function DocumentsContent() {
                     updates[id] = next;
                     changed = true;
                     if (proc.status === "ready" || proc.status === "failed") becameReady = true;
+                    if (proc.status === "ready" && pendingClassifyIdsRef.current.has(id)) {
+                        pendingClassifyIdsRef.current.delete(id);
+                        queueClassifyPopup(id);
+                    } else if (proc.status === "failed") {
+                        pendingClassifyIdsRef.current.delete(id);
+                    }
+                    if (proc.status === "ready" || proc.status === "failed") {
+                        // Resolve any staging-queue entry left showing "processing" from a
+                        // pollUntilTerminal timeout so it doesn't sit there forever.
+                        let resolved = false;
+                        setQueueItems((prev) => prev.map((q) => {
+                            if (q.documentId === id && q.status === "processing") { resolved = true; return { ...q, status: proc.status === "ready" ? "done" : "error" }; }
+                            return q;
+                        }));
+                        if (resolved) setTimeout(() => setQueueItems((prev) => prev.filter((q) => q.documentId !== id)), 8000);
+                    }
                 } catch { /* ignore */ }
             }));
             if (!changed) return;
@@ -348,12 +364,19 @@ function DocumentsContent() {
         return () => clearInterval(interval);
     }, [processingDocIds.join(","), load]);
 
-    const pollUntilTerminal = async (documentId: string): Promise<"done" | "error"> => {
+    const pollUntilTerminal = async (documentId: string): Promise<"done" | "error" | "timeout"> => {
         for (let i = 0; i < 60; i++) {
-            try { const data = await apiRequest(`/docs/documents/${documentId}/processing`); const status = data?.data?.status; if (status === "ready") return "done"; if (status === "failed") return "error"; } catch { /* retry */ }
+            try {
+                const data = await apiRequest(`/docs/documents/${documentId}/processing`);
+                const status = data?.data?.status;
+                if (status === "ready") { pendingClassifyIdsRef.current.delete(documentId); return "done"; }
+                if (status === "failed") { pendingClassifyIdsRef.current.delete(documentId); return "error"; }
+            } catch { /* retry */ }
             await new Promise((r) => setTimeout(r, 4000));
         }
-        return "error";
+        // Still processing after 4 minutes (large/slow docs) — not a failure. The background
+        // poller keeps watching processingDocIds and will fire the classify popup once ready.
+        return "timeout";
     };
 
     const addFilesToQueue = (fileList: FileList | File[]) => {
@@ -395,6 +418,9 @@ function DocumentsContent() {
     });
 
     const inFlightIdsRef = useRef<Set<string>>(new Set());
+    // Docs that still need the classify popup once they reach "ready" — populated at
+    // upload time, consumed by whichever poller (fast or background) sees readiness first.
+    const pendingClassifyIdsRef = useRef<Set<string>>(new Set());
 
     const removeFromQueue = (id: string) => setPendingFiles((prev) => prev.filter((p) => p.id !== id));
     const clearQueue = () => setPendingFiles([]);
@@ -472,8 +498,15 @@ function DocumentsContent() {
         await load();
 
         if (processingIds.length) {
+            processingIds.forEach((docId) => pendingClassifyIdsRef.current.add(docId));
             await Promise.all(processingIds.map(async (docId) => {
                 const result = await pollUntilTerminal(docId);
+                if (result === "timeout") {
+                    // Leave it as "processing" — the background poller (processingDocIds effect)
+                    // keeps watching and will pop the classify popup once it actually finishes.
+                    setQueueItems((prev) => prev.map((q) => q.documentId === docId ? { ...q, status: "processing" } : q));
+                    return;
+                }
                 setQueueItems((prev) => prev.map((q) => q.documentId === docId ? { ...q, status: result === "done" ? "done" : "error" } : q));
                 if (result === "done") await queueClassifyPopup(docId);
             }));
