@@ -8,6 +8,7 @@ import { recordActivity } from '../services/activityLog';
 import { buildDocumentFilter } from '../services/accessScope';
 import { getAgentFleetSnapshot } from '../services/agentFleetService';
 import { getOrgWorkflowSummary } from '../services/agentWorkflowExecutionService';
+import { chatWithDocuments } from '../controllers/chatController';
 
 // ============================================================================
 // Constants & Utilities
@@ -68,8 +69,41 @@ export async function handleAskAgent(args: {
 
     const attachedDocs: string[] = [];
 
-    // Live MongoDB mode
+    // Live MongoDB mode — call the real chat/RAG pipeline (same one the REST
+    // Agent API and the product's own chat UI use), instead of the placeholder
+    // echo this returned before. Mirrors controllers/agentApiController.ts's
+    // askAgentViaApi, which does the same req/body normalization then calls
+    // chatWithDocuments directly.
     if (mongoose.connection.readyState === 1) {
+        const chatReq = {
+            user: context.user,
+            body: {
+                message,
+                phase3Agent: agent_id,
+                phase3_agent: agent_id,
+                chatScope: Array.isArray(document_ids) && document_ids.length ? 'selected' : 'all',
+                documentIds: Array.isArray(document_ids) ? document_ids : [],
+            },
+        } as unknown as Parameters<typeof chatWithDocuments>[0];
+
+        let captured: { status: number; body: any } | null = null;
+        const chatRes = {
+            status(code: number) {
+                if (captured) captured.status = code;
+                else captured = { status: code, body: null };
+                return this;
+            },
+            json(body: any) {
+                if (!captured) captured = { status: 200, body };
+                else captured.body = body;
+                return this;
+            },
+        } as unknown as Parameters<typeof chatWithDocuments>[1];
+
+        await chatWithDocuments(chatReq, chatRes, (err: unknown) => {
+            throw err;
+        });
+
         if (Array.isArray(document_ids) && document_ids.length > 0) {
             const filter = await buildDocumentFilter(context.user, {
                 documentId: { $in: document_ids },
@@ -81,9 +115,16 @@ export async function handleAskAgent(args: {
             }
         }
 
+        const result = captured as { status: number; body: any } | null;
+        if (!result || result.status >= 400) {
+            throw new Error(result?.body?.message || 'Chat pipeline call failed');
+        }
+
         return {
             agent_id,
-            response: `[${agent_id}] Response to query: "${message}". Context documents: [${attachedDocs.join(', ')}]`,
+            response: result.body?.data?.reply ?? '',
+            citations: result.body?.data?.citations ?? [],
+            contextDocuments: attachedDocs,
             organizationId: context.organizationId,
             timestamp: new Date().toISOString(),
         };
