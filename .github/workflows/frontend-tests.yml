@@ -23,6 +23,8 @@ jobs:
       - run: npm ci
       - name: Typecheck
         run: npx tsc --noEmit
+      - name: Unit tests
+        run: npm test
       - name: Production build
         run: npm run build
       # Lint is currently non-blocking: the repo carries ~200 legacy

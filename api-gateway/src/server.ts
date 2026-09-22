@@ -69,3 +69,17 @@ start().catch((err) => {
     console.error(err);
     process.exit(1);
 });
+
+// Without these, an error thrown outside the Express request lifecycle (a
+// fire-and-forget promise, a stray callback) either crashes the process with
+// no structured log entry or — for a rejection — just prints a Node warning
+// that nothing captures. Log it through the same logger (console + file) so
+// it's reviewable, then let uncaughtException exit; process state after one
+// is not trustworthy to keep serving on.
+process.on('unhandledRejection', (reason) => {
+    logger.error(`[unhandledRejection] ${reason instanceof Error ? reason.stack || reason.message : String(reason)}`);
+});
+process.on('uncaughtException', (err) => {
+    logger.error(`[uncaughtException] ${err.stack || err.message}`);
+    process.exit(1);
+});

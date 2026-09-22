@@ -60,8 +60,10 @@ services:
       AI_SERVICE_ENABLED: "true"
       SHARED_STORAGE_PATH: /shared-storage
       FRONTEND_URL: ${FRONTEND_URL:?set FRONTEND_URL in ./.env}
+      LOG_DIR: /var/log/visibility-docs
     volumes:
       - docs_shared_storage:/shared-storage
+      - docs_api_logs:/var/log/visibility-docs
     ports:
       - "5100:5100"
     depends_on:
@@ -107,3 +109,4 @@ volumes:
   docs_ai_uploads:
   docs_ai_processed:
   docs_shared_storage:
+  docs_api_logs:

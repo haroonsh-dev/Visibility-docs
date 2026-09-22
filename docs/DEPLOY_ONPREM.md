@@ -121,6 +121,28 @@ docker compose -f docker-compose.onprem.yml restart frontend
   `docker compose -f docker-compose.onprem.yml up -d --build`.
 - **Mongo data** lives in the `visibility-docs_docs_mongo_data` volume; uploads in
   `visibility-docs_docs_ai_uploads`.
+- **api-gateway error log** persists across redeploys (unlike `docker logs`,
+  which resets when the container is recreated) at
+  `docker run --rm -v visibility-docs_docs_api_logs:/log alpine cat /log/error.log`.
+
+## Backups
+
+There is no automatic backup of the box today. Data at risk if it's lost: all
+Mongo data and every uploaded document (`docs_mongo_data`, `docs_ai_uploads`,
+`docs_shared_storage` volumes).
+
+`scripts/backup-onprem.sh` mongodumps Mongo and tars the uploads / shared-storage
+volumes into `./backups/<timestamp>/` (or `$BACKUP_DIR`). Run it manually, or
+add it to the runner user's crontab for a daily backup:
+
+```bash
+crontab -e
+# 0 3 * * * cd ~/apps/visibility-docs && BACKUP_DIR=/var/backups/visibility-docs ./scripts/backup-onprem.sh >> /var/log/visibility-docs-backup.log 2>&1
+```
+
+`$BACKUP_DIR` should point somewhere off the box (a mounted NAS share, or
+synced elsewhere) — a backup that lives on the same disk as the data it backs
+up doesn't survive a disk failure. Restore commands are in the script header.
 
 ## Notes on RAM
 
