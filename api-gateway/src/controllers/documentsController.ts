@@ -93,6 +93,16 @@ function isClassificationOnlyPayload(data: Record<string, unknown>): boolean {
     return keys.every((k) => classifyKeys.has(k));
 }
 
+/** Aggregate the non-classification extraction rows into one document-level
+ *  confidence signal (0-1). Same rows that populate `extracted_data`. */
+function computeExtractionConfidence(extractions: AiDocumentExtraction[]): number | null {
+    const scores = extractions
+        .filter((ext) => String(ext.extraction_type || '') !== 'classification' && typeof ext.confidence === 'number')
+        .map((ext) => ext.confidence as number);
+    if (!scores.length) return null;
+    return scores.reduce((a, b) => a + b, 0) / scores.length;
+}
+
 function mergeExtractionsIntoAiSnapshot(
     doc: InstanceType<typeof Document>,
     extractions: AiDocumentExtraction[],
@@ -167,6 +177,20 @@ async function syncStatusFromAiDocument(
         }
         if (aiDoc.cv_score != null) {
             doc.metadata = { ...(doc.metadata || {}), cvScore: Number(aiDoc.cv_score) };
+        }
+        // Persist once, at the point the doc becomes ready — same pattern as
+        // cvScore — so the library/list view can show and filter by it without
+        // an extra ai-backend round trip per row.
+        if (doc.metadata?.extractionConfidence == null) {
+            try {
+                const extractions = await getDocumentExtractions(doc.pythonDocumentId, aiOrgId);
+                const confidence = computeExtractionConfidence(extractions);
+                if (confidence != null) {
+                    doc.metadata = { ...(doc.metadata || {}), extractionConfidence: confidence };
+                }
+            } catch {
+                /* non-fatal — badge just won't show until a later sync succeeds */
+            }
         }
     } else if (pyStatus) {
         doc.status = 'processing';

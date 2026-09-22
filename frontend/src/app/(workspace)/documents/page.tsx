@@ -38,6 +38,7 @@ type DocItem = {
         naturalAgent?: string;
         agentClamped?: boolean;
         cvScore?: number;
+        extractionConfidence?: number;
         generatedVia?: string;
         source?: string;
     } | null;
@@ -952,6 +953,18 @@ function DocumentsContent() {
                                                     "bg-rose-50 text-rose-700 border-rose-200"
                                                 }`}>
                                                     {doc.metadata.cvScore >= 70 ? "✓" : doc.metadata.cvScore >= 40 ? "—" : "✗"} {doc.metadata.cvScore}
+                                                </span>
+                                            )}
+                                            {doc.metadata?.extractionConfidence != null && doc.metadata.extractionConfidence < 0.75 && (
+                                                <span
+                                                    title="AI-estimated confidence in the extracted field values was low — verify before relying on them."
+                                                    className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold border ${
+                                                        doc.metadata.extractionConfidence >= 0.5
+                                                            ? "bg-amber-50 text-amber-700 border-amber-200"
+                                                            : "bg-rose-50 text-rose-700 border-rose-200"
+                                                    }`}
+                                                >
+                                                    <AlertTriangle size={10} /> {Math.round(doc.metadata.extractionConfidence * 100)}% confidence
                                                 </span>
                                             )}
                                             {(doc.metadata?.agentClamped ||
