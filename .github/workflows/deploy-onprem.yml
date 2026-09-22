@@ -122,7 +122,13 @@ jobs:
             return 1
           }
           # ai-backend loads the reranker + 1024-dim embedding model at startup.
-          check "ai-backend" "http://127.0.0.1:8124/health" 60
+          # Observed 2026-09-22: cold load took ~4m40s (the local model cache
+          # was missing weight files, so it fell back to downloading from
+          # HuggingFace Hub) and the old 60-try/300s budget cut it off 3s before
+          # the app finished starting. 100 tries gives real headroom instead of
+          # racing it every deploy; if the local model cache issue below gets
+          # fixed, this stays as slack, not a problem.
+          check "ai-backend" "http://127.0.0.1:8124/health" 100
           check "api-gateway" "http://127.0.0.1:5100/api/health" 24
           check "frontend"   "http://127.0.0.1:3124"           24
 
