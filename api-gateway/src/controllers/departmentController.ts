@@ -55,6 +55,20 @@ function canViewDepartments(req: Request): boolean {
     );
 }
 
+// Router-level guards, mirroring the pattern in routes/team.ts and
+// routes/superAdmin.ts (authorize()/requirePermission() middleware). Every
+// mutating handler below already calls canManageDepartments() itself, so this
+// is defense-in-depth — a route that forgets the in-handler check is still
+// blocked here — rather than a new restriction.
+export const requireDepartmentManage = (req: Request, res: Response, next: NextFunction) => {
+    if (!canManageDepartments(req)) return res.status(403).json({ success: false, message: 'Forbidden' });
+    next();
+};
+export const requireDepartmentView = (req: Request, res: Response, next: NextFunction) => {
+    if (!canViewDepartments(req)) return res.status(403).json({ success: false, message: 'Forbidden' });
+    next();
+};
+
 // ── Departments ──────────────────────────────────────────────
 
 export const listDepartments = async (req: Request, res: Response, next: NextFunction) => {

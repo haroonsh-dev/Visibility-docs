@@ -12,6 +12,25 @@ function generateUserId() {
     return `usr_${Date.now()}_${Math.floor(Math.random() * 10000)}`;
 }
 
+/**
+ * admin is pinned to their own org (req.user.organizationId). superAdmin manages
+ * tenants, not a single org, so list/create require an explicit target org and
+ * the by-id routes (update/status/permissions/delete) are left unscoped by org —
+ * userId is globally unique, and superAdmin is allowed cross-org by definition.
+ */
+function resolveTargetOrgId(req: Request): { organizationId?: string; error?: string } {
+    if (req.user.role === 'superAdmin') {
+        const organizationId = (req.query.organizationId || req.body?.organizationId || '').toString().trim();
+        if (!organizationId) return { error: 'organizationId is required for superAdmin' };
+        return { organizationId };
+    }
+    return { organizationId: req.user.organizationId };
+}
+
+function memberOrgFilter(req: Request): Record<string, unknown> {
+    return req.user.role === 'superAdmin' ? {} : { organizationId: req.user.organizationId };
+}
+
 async function buildUniqueUsername(email: string): Promise<string> {
     const base = email.split('@')[0].toLowerCase().replace(/[^a-z0-9_]/g, '_').slice(0, 24) || 'user';
     let candidate = base;
@@ -25,8 +44,11 @@ async function buildUniqueUsername(email: string): Promise<string> {
 
 export const listMembers = async (req: Request, res: Response, next: NextFunction) => {
     try {
+        const { organizationId, error } = resolveTargetOrgId(req);
+        if (error) return res.status(400).json({ success: false, message: error });
+
         const members = await User.find({
-            organizationId: req.user.organizationId,
+            organizationId,
             role: 'team',
         })
             .select('-passwordHash -openRemoteSecret')
@@ -51,9 +73,14 @@ export const createMember = async (req: Request, res: Response, next: NextFuncti
         if (!normalizedEmail || !password || !fullName) {
             return res.status(400).json({ success: false, message: 'fullName, email and password are required' });
         }
-        if (!req.user.organizationId) {
+        const { organizationId, error: orgError } = resolveTargetOrgId(req);
+        if (orgError) return res.status(400).json({ success: false, message: orgError });
+        if (!organizationId) {
             return res.status(400).json({ success: false, message: 'Admin has no organization' });
         }
+        // superAdmin has no org/realm of its own to fall back to — always resolve
+        // the target org's realm below rather than trusting req.user's.
+        const actingAsSuperAdmin = req.user.role === 'superAdmin';
 
         const existing = await User.findOne({ email: normalizedEmail });
         if (existing) {
@@ -66,15 +93,15 @@ export const createMember = async (req: Request, res: Response, next: NextFuncti
 
         let openRemoteUserId: string | undefined;
         let openRemoteSecret: string | undefined;
-        let openRemoteRealm = req.user.openRemoteRealm || 'personal';
+        let openRemoteRealm = actingAsSuperAdmin ? '' : (req.user.openRemoteRealm || 'personal');
         let openRemoteSynced = false;
 
         const openRemoteEnabled = process.env.OPENREMOTE_ENABLED !== 'false';
         const allowLocalSeed = process.env.ALLOW_LOCAL_SEED === 'true';
 
         if (openRemoteEnabled) {
-            if (!req.user.openRemoteRealm && req.user.organizationId) {
-                const org = await Organization.findOne({ organizationId: req.user.organizationId }).lean();
+            if (!openRemoteRealm) {
+                const org = await Organization.findOne({ organizationId }).lean();
                 if (org?.openRemoteRealm) {
                     openRemoteRealm = org.openRemoteRealm;
                 } else if (org?.organizationName) {
@@ -84,14 +111,14 @@ export const createMember = async (req: Request, res: Response, next: NextFuncti
                         .replace(/[^a-z0-9_]/g, '_')
                         .replace(/_+/g, '_')
                         .slice(0, 40) || 'enterprise';
+                } else {
+                    openRemoteRealm = 'personal';
                 }
             }
 
             let openRemoteResult: any;
             try {
-                const org = req.user.organizationId
-                    ? await Organization.findOne({ organizationId: req.user.organizationId }).lean()
-                    : null;
+                const org = await Organization.findOne({ organizationId }).lean();
                 const ensuredRealm = await openRemoteService.ensureRealmExists(
                     openRemoteRealm,
                     org?.organizationName || openRemoteRealm
@@ -137,7 +164,7 @@ export const createMember = async (req: Request, res: Response, next: NextFuncti
             passwordHash,
             role: 'team',
             accountType: 'enterprise',
-            organizationId: req.user.organizationId,
+            organizationId,
             createdBy: req.user.userId,
             permissions: memberPerms,
             openRemoteRealm,
@@ -175,8 +202,8 @@ export const updateMember = async (req: Request, res: Response, next: NextFuncti
     try {
         const member = await User.findOne({
             userId: req.params.userId,
-            organizationId: req.user.organizationId,
             role: 'team',
+            ...memberOrgFilter(req),
         });
         if (!member) {
             return res.status(404).json({ success: false, message: 'Team member not found' });
@@ -208,7 +235,7 @@ export const updateMemberStatus = async (req: Request, res: Response, next: Next
             return res.status(400).json({ success: false, message: 'status must be active or blocked' });
         }
         const member = await User.findOneAndUpdate(
-            { userId: req.params.userId, organizationId: req.user.organizationId, role: 'team' },
+            { userId: req.params.userId, role: 'team', ...memberOrgFilter(req) },
             { status },
             { new: true }
         ).select('-passwordHash -openRemoteSecret');
@@ -232,8 +259,8 @@ export const updateMemberPermissions = async (req: Request, res: Response, next:
         const incoming = req.body?.permissions ?? req.body ?? {};
         const member = await User.findOne({
             userId: req.params.userId,
-            organizationId: req.user.organizationId,
             role: 'team',
+            ...memberOrgFilter(req),
         })
             .select('permissions')
             .lean();
@@ -253,8 +280,8 @@ export const updateMemberPermissions = async (req: Request, res: Response, next:
         const saved = await User.findOneAndUpdate(
             {
                 userId: req.params.userId,
-                organizationId: req.user.organizationId,
                 role: 'team',
+                ...memberOrgFilter(req),
             },
             { $set: { permissions: flatPermissions } },
             { new: true }
@@ -287,8 +314,8 @@ export const deleteMember = async (req: Request, res: Response, next: NextFuncti
     try {
         const result = await User.deleteOne({
             userId: req.params.userId,
-            organizationId: req.user.organizationId,
             role: 'team',
+            ...memberOrgFilter(req),
         });
         if (!result.deletedCount) {
             return res.status(404).json({ success: false, message: 'Team member not found' });
