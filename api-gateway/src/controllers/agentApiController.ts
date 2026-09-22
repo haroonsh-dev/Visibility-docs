@@ -19,11 +19,15 @@ function maskToken(token: string): string {
 }
 
 function publicBase(req: Request): string {
-    return (
-        process.env.PUBLIC_API_URL ||
-        process.env.API_PUBLIC_URL ||
-        `${req.protocol}://${req.get('host')}`
-    ).replace(/\/$/, '');
+    // req.protocol/host is NOT reliable here: the frontend's Next.js rewrite proxy
+    // (next.config.ts) rewrites the Host header to match its internal fetch target
+    // (api-gateway:5100) when forwarding, so that fallback previously leaked the
+    // Docker-internal hostname into customer-facing Ask URL / example cURL — a real
+    // partner integration would get a DNS failure copying it verbatim.
+    const configured = process.env.PUBLIC_API_URL || process.env.API_PUBLIC_URL || '';
+    // FRONTEND_URL may be a comma-separated list (see CORS setup in app.ts); take the first.
+    const base = (configured || (process.env.FRONTEND_URL || '').split(',')[0] || `${req.protocol}://${req.get('host')}`).trim();
+    return base.replace(/\/$/, '');
 }
 
 async function requireSettingsAdmin(req: Request, res: Response): Promise<string | null> {
