@@ -1,0 +1,104 @@
+# Render Blueprint for Visibility Docs AI
+# Deploy: Render Dashboard -> New -> Blueprint -> connect haroonsh-dev/Visibility-docs
+#
+# Recommended plan budget on $50 credit:
+#   - ai-backend:  standard (2 GB RAM, ~$25/mo)  -- needed for PyTorch + bge-large + OCR
+#   - api-gateway: free ($0/mo, sleeps when idle) -- switch to starter ($7/mo) for always-on
+#   - frontend:    free ($0/mo, sleeps when idle) -- switch to starter ($7/mo) for always-on
+#   - Database:    MongoDB Atlas M0 (free tier)   -- set MONGO_URI in Render dashboard
+
+services:
+  - type: web
+    name: visibility-docs-ai-backend
+    runtime: docker
+    region: oregon
+    plan: standard
+    rootDir: ai-backend
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /health
+    envVars:
+      - key: ENVIRONMENT
+        value: production
+      - key: USE_GPU
+        value: "false"
+      - key: USE_CLOUD_FILE_STORAGE
+        value: "false"
+      - key: SECRET_KEY
+        generateValue: true
+      - key: INTERNAL_SERVICE_KEY
+        generateValue: true
+      - key: GROQ_API_KEY
+        sync: false
+      - key: PINECONE_API_KEY
+        sync: false
+      - key: PINECONE_INDEX_NAME
+        sync: false
+      - key: SUPABASE_URL
+        sync: false
+      - key: SUPABASE_KEY
+        sync: false
+      - key: SUPABASE_JWT_SECRET
+        sync: false
+      - key: DATABASE_URL
+        sync: false
+
+  - type: web
+    name: visibility-docs-api-gateway
+    runtime: docker
+    region: oregon
+    plan: free
+    rootDir: api-gateway
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: AI_SERVICE_ENABLED
+        value: "true"
+      - key: AI_SERVICE_TIMEOUT_MS
+        value: "300000"
+      - key: AI_CHAT_TIMEOUT_MS
+        value: "300000"
+      - key: OPENREMOTE_ENABLED
+        value: "false"
+      - key: JWT_SECRET
+        generateValue: true
+      - key: JWT_REFRESH_SECRET
+        generateValue: true
+      - key: JWT_EXPIRE
+        value: 30d
+      - key: JWT_REFRESH_EXPIRE
+        value: 7d
+      - key: JWT_COOKIE_EXPIRE
+        value: "30"
+      - key: BCRYPT_SALT_ROUNDS
+        value: "12"
+      - key: AI_INTERNAL_SERVICE_KEY
+        fromService:
+          type: web
+          name: visibility-docs-ai-backend
+          envVarKey: INTERNAL_SERVICE_KEY
+      - key: AI_SERVICE_URL
+        sync: false # Set to https://visibility-docs-ai-backend.onrender.com (or http://<hostport> for private network)
+      - key: MONGO_URI
+        sync: false
+      - key: FRONTEND_URL
+        sync: false
+      - key: PUBLIC_API_URL
+        sync: false
+
+  - type: web
+    name: visibility-docs-frontend
+    runtime: docker
+    region: oregon
+    plan: free
+    rootDir: frontend
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: NEXT_PUBLIC_API_URL
+        value: /api
+      - key: DOCS_API_PROXY_TARGET
+        sync: false

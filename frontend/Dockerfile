@@ -17,4 +17,4 @@ COPY . .
 RUN npm run build
 EXPOSE 3124
 ENV PORT=3124
-CMD ["npm", "run", "start", "--", "-p", "3124"]
+CMD ["sh", "-c", "npx next start -H 0.0.0.0 -p ${PORT:-3124}"]
