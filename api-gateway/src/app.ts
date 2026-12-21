@@ -1,8 +1,8 @@
+import 'dotenv/config';
 import express, { Express } from 'express';
 import cors from 'cors';
 import helmet from 'helmet';
 import morgan from 'morgan';
-import dotenv from 'dotenv';
 import cookieParser from 'cookie-parser';
 import authRoutes from './routes/auth';
 import documentsRoutes from './routes/documents';
@@ -25,18 +25,31 @@ import { errorHandler, notFound } from './middleware/errorHandler';
 import { authenticate } from './middleware/auth';
 import { listAllDocumentIntelligence, reprocessDocument } from './controllers/documentsController';
 
-dotenv.config();
-
 const app: Express = express();
 app.disable('etag');
 
 // CORS: credentials require explicit origins — never fall back to '*' with
 // credentials (browsers reject it and it silently disables auth cookies).
 // Dev fallback covers the documented local ports; production must set FRONTEND_URL.
-const corsOrigins = process.env.FRONTEND_URL
-    ? process.env.FRONTEND_URL.split(',').map((url) => url.trim())
-    : ['http://localhost:3124', 'http://127.0.0.1:3124'];
-if (!process.env.FRONTEND_URL) {
+const isProd = process.env.NODE_ENV === 'production' || process.env.NODE_ENV === 'prod';
+const configuredOrigins = (process.env.FRONTEND_URL || '')
+    .split(',')
+    .map((url) => url.trim())
+    .filter(Boolean);
+const hasWildcardOrigin = configuredOrigins.includes('*');
+
+if (isProd && (!configuredOrigins.length || hasWildcardOrigin)) {
+    throw new Error(
+        'FRONTEND_URL must be set to explicit origin(s) in production (wildcard "*" is incompatible with credentials: true).'
+    );
+}
+
+const corsOrigins = configuredOrigins.filter((url) => url !== '*');
+if (hasWildcardOrigin) {
+    console.warn('[app] Ignoring wildcard "*" in FRONTEND_URL because credentials: true requires explicit origins.');
+}
+if (!corsOrigins.length) {
+    corsOrigins.push('http://localhost:3124', 'http://127.0.0.1:3124');
     console.warn('[app] FRONTEND_URL is not set — CORS falling back to localhost dev origins.');
 }
 

@@ -1,10 +1,8 @@
-import dotenv from 'dotenv';
+import 'dotenv/config';
 import app from './app';
 import dbConnect from './config/db';
 import logger from './utils/logger';
 import { seedPlansOnBoot } from './services/planSeed';
-
-dotenv.config();
 
 const PORT = parseInt(process.env.PORT || '5100', 10);
 const BACKGROUND_TICK_MS = Math.max(

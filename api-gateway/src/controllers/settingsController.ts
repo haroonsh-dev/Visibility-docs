@@ -188,7 +188,7 @@ export const deleteApiKey = async (req: Request, res: Response, next: NextFuncti
 
         // Sync provider deletion to Python AI backend
         try {
-            const aiUrl = process.env.AI_SERVICE_URL || 'http://localhost:8000';
+            const aiUrl = process.env.AI_SERVICE_URL || 'http://localhost:8001';
             await fetch(`${aiUrl}/api/v1/settings/providers/${provider}`, { method: 'DELETE' });
             if (remainingCount === 0) {
                 await fetch(`${aiUrl}/api/v1/settings/providers`, { method: 'DELETE' });
@@ -376,7 +376,7 @@ function maskKey(key: string): string {
 
 async function syncKeyToAIBackend(provider: string, apiKey: string, model: string, baseUrl: string | null) {
     try {
-        const aiUrl = process.env.AI_SERVICE_URL || 'http://localhost:8000';
+        const aiUrl = process.env.AI_SERVICE_URL || 'http://localhost:8001';
         await fetch(`${aiUrl}/api/v1/settings/providers`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },

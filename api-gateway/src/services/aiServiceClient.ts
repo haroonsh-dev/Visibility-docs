@@ -132,6 +132,85 @@ export type AiToolAuditResult = {
 };
 
 /**
+ * Format an Axios/Node error (including AggregateError with empty .message,
+ * such as dual-stack ::1 / 127.0.0.1 ECONNREFUSED) into a concise diagnostic
+ * string without exposing headers, tokens, or secrets.
+ */
+function formatAiDiagnosticError(err: unknown): string {
+    if (!err) return 'unknown error';
+    if (typeof err === 'string') return err;
+    const e = err as {
+        name?: string;
+        code?: string;
+        message?: string;
+        errors?: Array<{ code?: string; address?: string; port?: number; message?: string }>;
+        cause?: {
+            name?: string;
+            code?: string;
+            message?: string;
+            errors?: Array<{ code?: string; address?: string; port?: number; message?: string }>;
+        };
+    };
+    const subErrors = Array.isArray(e.errors) && e.errors.length
+        ? e.errors
+        : Array.isArray(e.cause?.errors) && e.cause.errors.length
+            ? e.cause.errors
+            : [];
+    const code = e.code || e.cause?.code;
+    const baseMsg = (e.message || '').trim() || (e.cause?.message || '').trim();
+    const parts: string[] = [];
+    if (e.name && e.name !== 'Error') parts.push(e.name);
+    if (code) parts.push(code);
+    if (baseMsg) parts.push(baseMsg);
+    if (subErrors.length) {
+        const details = subErrors
+            .map((sub) => {
+                const target = sub.address && sub.port
+                    ? `${sub.address.includes(':') ? `[${sub.address}]` : sub.address}:${sub.port}`
+                    : '';
+                const subCode = sub.code || '';
+                if (subCode && target) return `${subCode} ${target}`;
+                return (sub.message || subCode || 'error').trim();
+            })
+            .filter(Boolean);
+        if (details.length) parts.push(`[${details.join(', ')}]`);
+    }
+    return parts.length ? parts.join(' ') : String(err);
+}
+
+const TRANSIENT_ERROR_CODES = new Set([
+    'ECONNREFUSED',
+    'ECONNRESET',
+    'ETIMEDOUT',
+    'EAI_AGAIN',
+    'ECONNABORTED',
+]);
+
+function isTransientAiError(err: unknown): boolean {
+    const e = err as {
+        code?: string;
+        errors?: Array<{ code?: string }>;
+        cause?: { code?: string; errors?: Array<{ code?: string }> };
+    };
+    const code = e?.code || e?.cause?.code;
+    if (typeof code === 'string' && TRANSIENT_ERROR_CODES.has(code)) return true;
+    const subErrors = Array.isArray(e?.errors)
+        ? e.errors
+        : Array.isArray(e?.cause?.errors)
+            ? e.cause.errors
+            : [];
+    return subErrors.some((sub) => typeof sub?.code === 'string' && TRANSIENT_ERROR_CODES.has(sub.code));
+}
+
+function isTransientHttpStatus(status: number): boolean {
+    return status === 502 || status === 503 || status === 504;
+}
+
+function delayMs(ms: number): Promise<void> {
+    return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+/**
  * Fetch the canonical agent catalog (agents + doc_type -> agent map) from the
  * ai-backend registry. Returns null when the service is disabled or unreachable
  * so callers can fall back to their bundled copy.
@@ -141,6 +220,13 @@ export type AiToolAuditResult = {
  * A 60s TTL keeps those cheap while still propagating registry changes quickly.
  */
 const CATALOG_TTL_MS = 60_000;
+const parsedCatalogTimeout = parseInt(process.env.AI_CATALOG_TIMEOUT_MS || '5000', 10);
+const CATALOG_TIMEOUT_MS =
+    Number.isFinite(parsedCatalogTimeout) && parsedCatalogTimeout > 0 ? parsedCatalogTimeout : 5000;
+const parsedCatalogRetries = parseInt(process.env.AI_CATALOG_MAX_RETRIES || '1', 10);
+const CATALOG_MAX_RETRIES =
+    Number.isFinite(parsedCatalogRetries) && parsedCatalogRetries >= 0 ? parsedCatalogRetries : 1;
+const CATALOG_RETRY_DELAY_MS = 400;
 let catalogCache: { fetchedAt: number; value: AiAgentCatalog | null } | null = null;
 
 export async function getAiAgentCatalog(force = false): Promise<AiAgentCatalog | null> {
@@ -148,21 +234,67 @@ export async function getAiAgentCatalog(force = false): Promise<AiAgentCatalog |
     if (!force && catalogCache && Date.now() - catalogCache.fetchedAt < CATALOG_TTL_MS) {
         return catalogCache.value;
     }
-    try {
-        const res = await client().get('/api/v1/agents/catalog', { timeout: 15_000 });
-        const value = res.status < 400 && res.data?.data ? (res.data.data as AiAgentCatalog) : null;
-        catalogCache = { fetchedAt: Date.now(), value };
-        return value;
-    } catch (e: any) {
-        // On failure keep serving the last-known catalog if it's still fresh-ish,
-        // so a transient AI-backend blip doesn't break plan/pricing lookups.
-        if (catalogCache && Date.now() - catalogCache.fetchedAt < CATALOG_TTL_MS * 6) {
-            logger.warn(`AI agent catalog fetch failed (serving cached copy): ${e?.message || e}`);
-            return catalogCache.value;
+    const catalogPath = '/api/v1/agents/catalog';
+    const catalogUrl = `${BASE_URL}${catalogPath}`;
+    const totalAttempts = CATALOG_MAX_RETRIES + 1;
+    let attemptsUsed = 0;
+    let lastError: unknown = null;
+
+    for (let attempt = 1; attempt <= totalAttempts; attempt += 1) {
+        attemptsUsed = attempt;
+        try {
+            const res = await client().get(catalogPath, { timeout: CATALOG_TIMEOUT_MS });
+            if (res.status < 400 && res.data?.data) {
+                const value = res.data.data as AiAgentCatalog;
+                catalogCache = { fetchedAt: Date.now(), value };
+                return value;
+            }
+            if (isTransientHttpStatus(res.status)) {
+                if (attempt < totalAttempts) {
+                    await delayMs(CATALOG_RETRY_DELAY_MS * attempt);
+                    continue;
+                }
+                lastError = new Error(`HTTP ${res.status}`);
+                break;
+            }
+            if (catalogCache?.value && Date.now() - catalogCache.fetchedAt < CATALOG_TTL_MS * 6) {
+                logger.warn(
+                    `AI agent catalog fetch returned HTTP ${res.status} from ${catalogUrl}` +
+                    ` (serving cached copy)`
+                );
+                return catalogCache.value;
+            }
+            logger.warn(
+                `AI agent catalog fetch returned HTTP ${res.status} from ${catalogUrl}` +
+                (res.status >= 400 ? ` — falling back to bundled agent catalog` : ` (missing data payload)`)
+            );
+            if (res.status < 500) {
+                catalogCache = { fetchedAt: Date.now(), value: null };
+            }
+            return null;
+        } catch (e: unknown) {
+            lastError = e;
+            if (isTransientAiError(e) && attempt < totalAttempts) {
+                await delayMs(CATALOG_RETRY_DELAY_MS * attempt);
+                continue;
+            }
+            break;
         }
-        logger.warn(`AI agent catalog fetch failed: ${e?.message || e}`);
-        return null;
     }
+
+    const detail = formatAiDiagnosticError(lastError);
+    // On failure keep serving the last-known catalog if it's still fresh-ish,
+    // so a transient AI-backend blip doesn't break plan/pricing lookups.
+    if (catalogCache?.value && Date.now() - catalogCache.fetchedAt < CATALOG_TTL_MS * 6) {
+        logger.warn(
+            `AI agent catalog fetch failed (${catalogUrl}, ${attemptsUsed} attempt(s), serving cached copy): ${detail}`
+        );
+        return catalogCache.value;
+    }
+    logger.warn(
+        `AI agent catalog fetch failed (${catalogUrl}, ${attemptsUsed} attempt(s)): ${detail} — falling back to bundled agent catalog`
+    );
+    return null;
 }
 
 /** Ask the ai-backend policy gate whether a tool may run. Records an audit row. */
@@ -189,7 +321,7 @@ export async function checkToolPolicy(
         }
         return (res.data?.data || null) as ToolPolicyCheck | null;
     } catch (e: any) {
-        logger.warn(`AI tool policy check error for ${toolName}: ${e?.message || e}`);
+        logger.warn(`AI tool policy check error for ${toolName}: ${formatAiDiagnosticError(e)}`);
         return null;
     }
 }
@@ -203,7 +335,7 @@ export async function getAiAgents(): Promise<AiAgentInfo[] | null> {
         const agents = res.data?.data?.agents;
         return Array.isArray(agents) ? (agents as AiAgentInfo[]) : null;
     } catch (e: any) {
-        logger.warn(`AI agent marketplace fetch failed: ${e?.message || e}`);
+        logger.warn(`AI agent marketplace fetch failed: ${formatAiDiagnosticError(e)}`);
         return null;
     }
 }
@@ -221,7 +353,7 @@ export async function getAgentTools(
         const tools = res.data.data.tools;
         return Array.isArray(tools) ? (tools as AiAgentInfo['tools']) : null;
     } catch (e: any) {
-        logger.warn(`AI agent tools fetch failed: ${e?.message || e}`);
+        logger.warn(`AI agent tools fetch failed: ${formatAiDiagnosticError(e)}`);
         return null;
     }
 }
@@ -245,7 +377,7 @@ export async function getToolAudit(params: {
         if (res.status >= 400 || !res.data?.data) return null;
         return res.data.data as AiToolAuditResult;
     } catch (e: any) {
-        logger.warn(`AI tool audit fetch failed: ${e?.message || e}`);
+        logger.warn(`AI tool audit fetch failed: ${formatAiDiagnosticError(e)}`);
         return null;
     }
 }
