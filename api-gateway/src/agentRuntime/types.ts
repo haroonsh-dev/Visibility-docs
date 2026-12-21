@@ -39,6 +39,8 @@ export type LlmToolCall = {
     name: string;
     args: Record<string, unknown>;
     rawArguments: string;
+    /** Provider-specific metadata (e.g. Gemini 3 `extra_content.google.thought_signature`). */
+    extra_content?: Record<string, unknown>;
 };
 
 export type LlmMessage =

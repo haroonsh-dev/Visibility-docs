@@ -325,6 +325,9 @@ async function callOpenAiCompatible(
                         name: tc.name,
                         arguments: tc.rawArguments || JSON.stringify(tc.args || {}),
                     },
+                    ...(candidate.provider === 'gemini' && tc.extra_content
+                        ? { extra_content: tc.extra_content }
+                        : {}),
                 })),
             };
         }
@@ -389,6 +392,9 @@ async function callOpenAiCompatible(
             name: String(tc?.function?.name || ''),
             args: parsed.args,
             rawArguments: parsed.rawArguments,
+            ...(tc?.extra_content && typeof tc.extra_content === 'object'
+                ? { extra_content: tc.extra_content as Record<string, unknown> }
+                : {}),
         };
     });
 
@@ -554,9 +560,11 @@ export async function callLlmWithTools(params: {
             return await callOpenAiCompatible(candidate, params.messages, params.tools, timeoutMs);
         } catch (err: any) {
             const status = err?.response?.status;
+            const rawData = err?.response?.data;
+            const firstItem = Array.isArray(rawData) ? rawData[0] : rawData;
             const detail =
-                err?.response?.data?.error?.message ||
-                err?.response?.data?.message ||
+                firstItem?.error?.message ||
+                firstItem?.message ||
                 err?.message ||
                 err?.code ||
                 'request failed';
