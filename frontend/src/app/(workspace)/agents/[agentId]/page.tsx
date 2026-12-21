@@ -17,24 +17,17 @@ export default function AgentWorkspacePage() {
     const searchParams = useSearchParams();
     const agentId = String(params?.agentId || "");
     const tabParam = searchParams.get("tab");
-    const initialTab =
-        tabParam === "reports" ||
-        tabParam === "charts" ||
-        tabParam === "files" ||
-        tabParam === "fix" ||
-        tabParam === "ask"
-            ? tabParam
-            : "home";
+    const initialPrompt = searchParams.get("q");
     const meta = getAgentWorkspaceMeta(agentId);
-    const { isAgentAllowed, loading: agentsLoading, agentOptions } = usePlanAgents();
-    const { visuals, loading, documentCount, scopeMode, coverage, summary, lastUpdated, live, setLive, load } =
+    const { isAgentAllowed, loading: agentsLoading } = usePlanAgents();
+    const { visuals, loading, documentCount, scopeMode, coverage, load } =
         useAgentAnalytics({ poll: true });
     const [view, setView] = useState<AnalyticsPanelView>("overview");
     const validAgentId = isAnalyticsAgentId(agentId) ? (agentId as AnalyticsAgentId) : null;
     const valid = Boolean(validAgentId) && isAgentAllowed(agentId);
     const {
         connections: integrations,
-        loading: integrationsLoading,
+        allConnections: allIntegrations,
         refresh: refreshIntegrations,
     } = useAgentIntegrations(validAgentId, valid);
 
@@ -70,7 +63,7 @@ export default function AgentWorkspacePage() {
                 <p className="text-sm text-foreground-muted">
                     This agent is not on your plan or the link is invalid.
                 </p>
-                <Link href="/agents" className="btn-gradient inline-flex rounded-xl px-4 py-2 text-sm">
+                <Link href="/agents" className="inline-flex rounded-lg bg-sky-600 px-4 py-2 text-sm font-semibold text-white hover:bg-sky-700">
                     All workspaces
                 </Link>
             </div>
@@ -80,25 +73,22 @@ export default function AgentWorkspacePage() {
     return (
         <div className="h-full min-h-0 flex flex-col">
             <AgentWorkspaceShell
+                key={validAgentId}
                 agentId={validAgentId}
                 meta={meta}
-                agentOptions={agentOptions.filter((a) => a.value && isAnalyticsAgentId(a.value))}
                 visuals={visuals}
                 loading={loading}
                 documentCount={documentCount}
-                summary={summary}
                 scopeMode={scopeMode}
                 coverage={coverage}
                 integrations={integrations}
-                integrationsLoading={integrationsLoading}
+                allIntegrations={allIntegrations}
                 view={view}
                 onViewChange={setView}
                 onRefresh={refresh}
                 onSyncIntegration={syncIntegration}
-                lastUpdated={lastUpdated}
-                live={live}
-                onLiveChange={setLive}
-                initialTab={initialTab}
+                tabParam={tabParam}
+                initialPrompt={initialPrompt}
             />
         </div>
     );

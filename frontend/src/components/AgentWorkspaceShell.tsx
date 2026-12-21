@@ -1,192 +1,245 @@
 "use client";
 
-import React, { useMemo, useRef, useState } from "react";
-import Link from "next/link";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
-    AlertCircle,
-    BarChart3,
     CheckCircle2,
-    Download,
-    FileStack,
-    FolderOpen,
-    Home,
-    MessageSquare,
-    Plug,
+    ChevronDown,
+    FileText,
+    Loader2,
+    Plus,
     RefreshCw,
-    Sparkles,
-    Upload,
-    Wrench,
+    ShieldAlert,
+    X,
+    XCircle,
     Zap,
 } from "lucide-react";
-import ChatAnalyticsSidePanel, { type AnalyticsPanelView } from "@/components/ChatAnalyticsSidePanel";
-import AgentWorkspaceNav from "@/components/AgentWorkspaceNav";
-import AgentWorkspaceChatRail, { type AgentWorkspaceChatRailHandle } from "@/components/AgentWorkspaceChatRail";
-import AgentWorkspaceTabs, { MOBILE_ASK_TAB, type WorkspaceTabId } from "@/components/AgentWorkspaceTabs";
-import AgentWorkspacePulse from "@/components/AgentWorkspacePulse";
-import AgentPortfolioPanel from "@/components/AgentPortfolioPanel";
-import AgentReportsPanel from "@/components/AgentReportsPanel";
-import AgentAnalyticsEmptyState from "@/components/AgentAnalyticsEmptyState";
+import { type AnalyticsPanelView } from "@/components/ChatAnalyticsSidePanel";
+import AgentApprovalCard from "@/components/AgentApprovalCard";
+import AgentStepTrace from "@/components/AgentStepTrace";
+import WorkspaceChatMarkdown from "@/components/WorkspaceChatMarkdown";
+import AgentWorkspaceComposer from "@/components/AgentWorkspaceComposer";
+import AgentWorkspaceContextDrawer from "@/components/AgentWorkspaceContextDrawer";
+import AgentWorkspaceArtifactPane, { type WorkspaceArtifact } from "@/components/AgentWorkspaceArtifactPane";
+import AgentWorkspaceDashboard from "@/components/AgentWorkspaceDashboard";
+import AgentWorkspaceRunsPanel from "@/components/AgentWorkspaceRunsPanel";
+import AgentWorkspaceUploadModal from "@/components/AgentWorkspaceUploadModal";
+import {
+    fetchAgentProvidersWithCatalog,
+    fetchAgentRuns,
+    fetchApprovals,
+    fetchUndoActions,
+    type AgentProviderOption,
+    type AgentRunItem,
+    type AgentStepTraceItem,
+    type PendingApprovalItem,
+    type UndoActionItem,
+} from "@/lib/agentRuns";
+import { listAgentTriggers, type AgentTrigger } from "@/lib/agentTriggers";
+import {
+    AI_MODEL_CATALOG,
+    type AIModelOption,
+    type AIProvider,
+} from "@/lib/aiModels";
+import type { AnalyticsAgentId } from "@/lib/documentAgents";
+import { agentChatPath } from "@/lib/documentAgents";
+import type { AgentWorkspaceMeta } from "@/lib/agentWorkspace";
+import {
+    AGENT_STARTER_CARDS,
+    buildAgentToolSlots,
+    createEmptyThread,
+    loadAgentThreads,
+    makeThreadTitle,
+    resolveInitialTabFromParams,
+    saveAgentThreads,
+    type AgentThread,
+    type AgentThreadMessage,
+    type DashboardSubView,
+    type WorkspaceTopTab,
+} from "@/lib/agentWorkspaceTools";
+import { deriveWorkspaceMetrics } from "@/lib/agentWorkspaceInsights";
+import { deriveSpotlightKpis, mergePortfolioFiles } from "@/lib/agentWorkspaceKpis";
+import { deriveFinanceSnapshot } from "@/lib/agentWorkspaceFinance";
+import { deriveHrWorkforceSnapshot } from "@/lib/agentWorkspaceHr";
+import { deriveProcurementSnapshot } from "@/lib/agentWorkspaceProcurement";
+import { deriveComplianceSnapshot } from "@/lib/agentWorkspaceCompliance";
+import { useAgentPortfolio } from "@/hooks/useAgentPortfolio";
+import { useHrShortlist } from "@/hooks/useHrShortlist";
+import {
+    fetchOAuthStatuses,
+    startProviderOAuth,
+    type OAuthStatusResponse,
+} from "@/lib/integrationLinks";
+import { apiRequest } from "@/lib/apiClient";
+import type { WorkspaceIntegration } from "@/lib/integrationConnections";
 import type {
     AgentAnalyticsCoverage,
     ChatVisualSpec,
     ComplianceAnalyticsCoverage,
     FinanceAnalyticsCoverage,
 } from "@/types/chatVisuals";
-import type { AnalyticsAgentId } from "@/lib/documentAgents";
-import { agentChatPath } from "@/lib/documentAgents";
-import { type AgentWorkspaceMeta } from "@/lib/agentWorkspace";
-import {
-    deriveAttentionItems,
-    deriveWorkspaceMetrics,
-    getSkippedDocumentIds,
-    getSkippedFiles,
-} from "@/lib/agentWorkspaceInsights";
-import { reprocessDocuments } from "@/lib/documentReprocess";
-import {
-    deriveSpotlightKpis,
-    mergePortfolioFiles,
-} from "@/lib/agentWorkspaceKpis";
-import { useAgentPortfolio } from "@/hooks/useAgentPortfolio";
-import type { PlanAgentOption } from "@/hooks/usePlanAgents";
-import { downloadVisualsCsv } from "@/lib/analyticsExport";
-import { deriveWorkspacePulse } from "@/lib/agentWorkspacePulse";
-import type { WorkspaceIntegration } from "@/lib/integrationConnections";
-import AgentConnectedSystemsPanel from "@/components/AgentConnectedSystemsPanel";
-import AgentCommandDashboard from "@/components/AgentCommandDashboard";
-import { deriveHrWorkforceSnapshot } from "@/lib/agentWorkspaceHr";
-import { useHrShortlist, type HrShortlistNote } from "@/hooks/useHrShortlist";
-import { deriveProcurementSnapshot } from "@/lib/agentWorkspaceProcurement";
-import { deriveComplianceSnapshot } from "@/lib/agentWorkspaceCompliance";
-import { deriveFinanceSnapshot } from "@/lib/agentWorkspaceFinance";
-import AgentFinanceAnalyticsPanel from "@/components/AgentFinanceAnalyticsPanel";
-import AgentFinancePortfolioPanel from "@/components/AgentFinancePortfolioPanel";
-import AgentFinanceReportsPanel from "@/components/AgentFinanceReportsPanel";
-import AgentHrAnalyticsPanel from "@/components/AgentHrAnalyticsPanel";
-import AgentHrPortfolioPanel from "@/components/AgentHrPortfolioPanel";
-import AgentHrOutreachPanel from "@/components/AgentHrOutreachPanel";
-import AgentHrReportsPanel from "@/components/AgentHrReportsPanel";
-import AgentProcurementAnalyticsPanel from "@/components/AgentProcurementAnalyticsPanel";
-import AgentProcurementPortfolioPanel from "@/components/AgentProcurementPortfolioPanel";
-import AgentProcurementReviewPanel from "@/components/AgentProcurementReviewPanel";
-import AgentComplianceAnalyticsPanel from "@/components/AgentComplianceAnalyticsPanel";
-import AgentCompliancePortfolioPanel from "@/components/AgentCompliancePortfolioPanel";
-import AgentComplianceReportsPanel from "@/components/AgentComplianceReportsPanel";
 import { cn } from "@/lib/utils";
-
-type WorkspaceTab = WorkspaceTabId;
 
 type Props = {
     agentId: AnalyticsAgentId;
     meta: AgentWorkspaceMeta;
-    agentOptions: PlanAgentOption[];
     visuals: ChatVisualSpec[];
     loading: boolean;
     documentCount?: number;
-    summary: string;
     scopeMode: "all" | "selected";
     coverage: FinanceAnalyticsCoverage | ComplianceAnalyticsCoverage | AgentAnalyticsCoverage | null;
     integrations: WorkspaceIntegration[];
-    integrationsLoading?: boolean;
+    allIntegrations: WorkspaceIntegration[];
     view: AnalyticsPanelView;
     onViewChange: (view: AnalyticsPanelView) => void;
     onRefresh: () => void;
     onSyncIntegration?: (connectionId: string) => Promise<string | undefined>;
-    lastUpdated?: string | null;
-    live?: boolean;
-    onLiveChange?: (live: boolean) => void;
-    initialTab?: WorkspaceTab;
+    tabParam?: string | null;
+    initialPrompt?: string | null;
 };
 
-const DESKTOP_TABS: { id: WorkspaceTab; label: string; icon: React.ElementType }[] = [
-    { id: "home", label: "Command", icon: Home },
-    { id: "charts", label: "Analytics", icon: BarChart3 },
-    { id: "files", label: "Portfolio", icon: FolderOpen },
-    { id: "reports", label: "Reports", icon: FileStack },
-    { id: "fix", label: "Fix", icon: Wrench },
-];
+function summarizeStepPill(step: AgentStepTraceItem): string {
+    const tool = step.toolName || step.kind;
+    const out = step.output;
+    if (step.status === "awaiting_approval") return `${tool} · needs approval`;
+    if (step.status === "failed") return `${tool} · failed`;
+    if (out && typeof out === "object") {
+        if (typeof out.summary === "string" && out.summary.trim()) {
+            const s = out.summary.trim();
+            return `${tool} · ${s.length > 36 ? `${s.slice(0, 34)}…` : s}`;
+        }
+        if (Array.isArray(out.results)) return `${tool} · ${out.results.length} found`;
+        if (Array.isArray(out.contacts)) return `${tool} · ${out.contacts.length} contacts`;
+        if (Array.isArray(out.deals)) return `${tool} · ${out.deals.length} deals`;
+        if (Array.isArray(out.invoices)) return `${tool} · ${out.invoices.length} invoices`;
+        if (Array.isArray(out.pages)) return `${tool} · ${out.pages.length} pages`;
+        if (typeof out.count === "number") return `${tool} · ${out.count}`;
+    }
+    return tool;
+}
+
+function shouldCreateMarkdownArtifact(content: string): boolean {
+    if (content.length < 420) return false;
+    const hasTable = /\|.+\|\s*\n\s*\|[\s:-]+\|/.test(content);
+    const headingCount = (content.match(/^#{1,3}\s+/gm) || []).length;
+    return hasTable || headingCount >= 2;
+}
+
+function extractArtifactTitle(content: string, fallback: string): string {
+    const h = content.match(/^#{1,3}\s+(.+)$/m);
+    if (h?.[1]) return h[1].replace(/\*\*/g, "").trim().slice(0, 60);
+    return fallback;
+}
+
+function toWorkspaceArtifact(raw: AgentThreadMessage["artifact"]): WorkspaceArtifact | null {
+    if (!raw) return null;
+    return {
+        id: raw.id,
+        title: raw.title,
+        kind: raw.kind,
+        visuals: (raw.visuals as unknown as ChatVisualSpec[] | undefined) || undefined,
+        markdown: raw.markdown,
+        createdAt: raw.createdAt,
+    };
+}
 
 export default function AgentWorkspaceShell({
     agentId,
     meta,
-    agentOptions,
     visuals,
     loading,
     documentCount,
-    summary,
     scopeMode,
     coverage,
     integrations,
-    integrationsLoading = false,
+    allIntegrations,
     view,
     onViewChange,
     onRefresh,
     onSyncIntegration,
-    lastUpdated,
-    live = true,
-    onLiveChange,
-    initialTab = "home",
+    tabParam,
+    initialPrompt,
 }: Props) {
     const router = useRouter();
-    const chatRef = useRef<AgentWorkspaceChatRailHandle>(null);
-    const [tab, setTab] = useState<WorkspaceTab>(initialTab);
-    const [hrReportsView, setHrReportsView] = useState<"reports" | "outreach">("reports");
     const Icon = meta.icon;
+
+    // Tab + Adaptive Hybrid default
+    const initialResolved = resolveInitialTabFromParams(
+        tabParam,
+        agentId,
+        documentCount ?? 0
+    );
+    const [pickedTab, setPickedTab] = useState<WorkspaceTopTab | null>(
+        tabParam ? initialResolved.tab : initialPrompt ? "agent" : null
+    );
+    const [dashboardView, setDashboardView] = useState<DashboardSubView>(initialResolved.dashboardView);
+    const [hrReportsView, setHrReportsView] = useState<"reports" | "outreach">("reports");
+
+    // Drawer & Artifact split pane (separate desktop/mobile states avoid hydration flicker & mobile auto-open)
+    const [desktopDrawerOpen, setDesktopDrawerOpen] = useState(true);
+    const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
+    const [activeArtifact, setActiveArtifact] = useState<WorkspaceArtifact | null>(null);
+    const [expandedTraces, setExpandedTraces] = useState<Record<string, boolean>>({});
+
+    // Upload modal
+    const [uploadOpen, setUploadOpen] = useState(false);
+    const [uploadInitialFiles, setUploadInitialFiles] = useState<File[] | null>(null);
+
+    // Threads & chat state
+    const [threads, setThreads] = useState<AgentThread[]>([]);
+    const [activeThreadId, setActiveThreadId] = useState<string>("");
+    const [hydratedThreads, setHydratedThreads] = useState(false);
+    const [input, setInput] = useState("");
+    const [sending, setSending] = useState(false);
+    const [agentMode, setAgentMode] = useState(true); // Action Mode ON by default
+    const [providers, setProviders] = useState<AgentProviderOption[]>([]);
+    const [modelCatalog, setModelCatalog] = useState<Record<AIProvider, AIModelOption[]>>(AI_MODEL_CATALOG);
+    const [selectedProvider, setSelectedProvider] = useState<string>("");
+    const scrollRef = useRef<HTMLDivElement>(null);
+    const abortRef = useRef<AbortController | null>(null);
+    const sentInitialPromptRef = useRef(false);
+
+    // Runs, approvals, undo, triggers scoped to this agent
+    const [agentRuns, setAgentRuns] = useState<AgentRunItem[]>([]);
+    const [agentApprovals, setAgentApprovals] = useState<PendingApprovalItem[]>([]);
+    const [agentUndo, setAgentUndo] = useState<UndoActionItem[]>([]);
+    const [agentTriggers, setAgentTriggers] = useState<AgentTrigger[]>([]);
+    const [opsLoading, setOpsLoading] = useState(false);
+
+    // Integration quick-connect
+    const [oauthStatuses, setOauthStatuses] = useState<OAuthStatusResponse | null>(null);
+    const [syncingId, setSyncingId] = useState<string | null>(null);
+    const [connectingProviderId, setConnectingProviderId] = useState<string | null>(null);
+    const [toastBanner, setToastBanner] = useState<{ tone: "ok" | "err"; text: string } | null>(null);
+
     const { docs: vaultDocs, loading: portfolioLoading, refresh: refreshPortfolio } = useAgentPortfolio(agentId);
 
     const portfolio = useMemo(
         () => mergePortfolioFiles(coverage, vaultDocs),
         [coverage, vaultDocs]
     );
+
     const metrics = useMemo(() => {
         const base = deriveWorkspaceMetrics(documentCount, coverage, integrations.length);
         if (portfolio.length <= base.totalDocs) return base;
-
         const totalDocs = portfolio.length;
         const chartedDocs = portfolio.filter((f) => f.inCharts).length;
         const skippedDocs = Math.max(0, totalDocs - chartedDocs);
-        let healthScore = 0;
-        let healthLabel: typeof base.healthLabel = "Empty";
-        if (totalDocs === 0) {
-            healthScore = 0;
-            healthLabel = "Empty";
-        } else {
-            healthScore = Math.round((chartedDocs / totalDocs) * 100);
-            if (healthScore >= 85) healthLabel = "Ready";
-            else if (healthScore >= 45) healthLabel = "Partial";
-            else healthLabel = "Needs work";
-        }
+        const healthScore = totalDocs > 0 ? Math.round((chartedDocs / totalDocs) * 100) : 0;
+        const healthLabel: typeof base.healthLabel =
+            totalDocs === 0 ? "Empty" : healthScore >= 85 ? "Ready" : healthScore >= 45 ? "Partial" : "Needs work";
         return { ...base, totalDocs, chartedDocs, skippedDocs, healthScore, healthLabel };
     }, [documentCount, coverage, integrations.length, portfolio]);
+
+    // Adaptive Hybrid: derive tab from agentId + doc count until user explicitly clicks a tab.
+    const tab: WorkspaceTopTab =
+        pickedTab ?? resolveInitialTabFromParams(null, agentId, metrics.totalDocs).tab;
+    const setTab = useCallback((next: WorkspaceTopTab) => setPickedTab(next), []);
+
     const spotlight = useMemo(
         () => deriveSpotlightKpis(agentId, visuals, coverage, metrics),
         [agentId, visuals, coverage, metrics]
     );
-    const attention = useMemo(
-        () => deriveAttentionItems(agentId, coverage, metrics.totalDocs || documentCount),
-        [agentId, coverage, metrics.totalDocs, documentCount]
-    );
-    const skippedFiles = useMemo(() => getSkippedFiles(coverage), [coverage]);
-    const skippedDocumentIds = useMemo(() => {
-        const fromCoverage = getSkippedDocumentIds(coverage);
-        if (fromCoverage.length) return fromCoverage;
-        return portfolio.filter((f) => !f.inCharts).map((f) => f.documentId).filter(Boolean);
-    }, [coverage, portfolio]);
-    const plainSummary = summary.replace(/\*\*/g, "").trim();
-    const fixCount = metrics.skippedDocs;
-    const [actionApproving, setActionApproving] = useState(false);
-    const [actionNote, setActionNote] = useState<HrShortlistNote | null>(null);
-    const pulse = useMemo(
-        () =>
-            deriveWorkspacePulse(agentId, metrics, portfolio, visuals.length, integrations),
-        [agentId, metrics, portfolio, visuals.length, integrations]
-    );
-
-    const handlePulsePrimaryAction = () => {
-        if (pulse.primaryAction === "fix") setTab("fix");
-        else if (pulse.primaryAction === "analytics") setTab("charts");
-        else if (pulse.primaryAction === "upload") router.push("/documents");
-    };
 
     const {
         rows: hrShortlist,
@@ -195,10 +248,8 @@ export default function AgentWorkspaceShell({
         loading: hrShortlistLoading,
         approving: hrShortlistApproving,
         approvingDocumentId: hrShortlistApprovingId,
-        note: hrShortlistNote,
         refresh: refreshHrShortlist,
         approve: approveHrShortlist,
-        clearNote: clearHrShortlistNote,
     } = useHrShortlist(agentId === "hr_agent");
 
     const hrSnapshot = useMemo(
@@ -212,7 +263,6 @@ export default function AgentWorkspaceShell({
                 : null,
         [agentId, vaultDocs, portfolio, visuals, coverage, metrics, hrShortlist, hrPendingShortlistIds, hrPendingShortlistRows]
     );
-
     const procSnapshot = useMemo(
         () =>
             agentId === "procurement_agent"
@@ -220,7 +270,6 @@ export default function AgentWorkspaceShell({
                 : null,
         [agentId, vaultDocs, visuals, coverage, metrics]
     );
-
     const compSnapshot = useMemo(
         () =>
             agentId === "compliance_agent"
@@ -228,7 +277,6 @@ export default function AgentWorkspaceShell({
                 : null,
         [agentId, vaultDocs, visuals, coverage, metrics]
     );
-
     const financeSnapshot = useMemo(
         () =>
             agentId === "finance_agent"
@@ -236,33 +284,386 @@ export default function AgentWorkspaceShell({
                 : null,
         [agentId, vaultDocs, visuals, coverage, metrics]
     );
-    const [syncingId, setSyncingId] = useState<string | null>(null);
 
-    const formatUpdated = (iso: string | null | undefined) => {
-        if (!iso) return null;
-        const mins = Math.floor((Date.now() - new Date(iso).getTime()) / 60000);
-        if (mins < 1) return "Updated just now";
-        if (mins < 60) return `Updated ${mins}m ago`;
-        return `Updated ${Math.floor(mins / 60)}h ago`;
-    };
+    // Load agent tool slots from live org connections
+    const { slots: toolSlots, connectedCount, featuredCount } = useMemo(
+        () => buildAgentToolSlots(agentId, allIntegrations),
+        [agentId, allIntegrations]
+    );
+    const notionConnected = useMemo(
+        () => allIntegrations.some((c) => c.providerId === "notion" && c.isActive !== false),
+        [allIntegrations]
+    );
 
-    const goAsk = (prompt?: string) => {
-        const base = agentChatPath(agentId);
-        router.push(prompt ? `${base}&q=${encodeURIComponent(prompt)}` : base);
-    };
+    // Load persisted threads per agent (deferred via microtask to avoid sync setState in effect)
+    useEffect(() => {
+        let cancelled = false;
+        queueMicrotask(() => {
+            if (cancelled) return;
+            const existing = loadAgentThreads(agentId);
+            if (existing.length > 0) {
+                setThreads(existing);
+                setActiveThreadId(existing[0].id);
+            } else {
+                const fresh = createEmptyThread();
+                setThreads([fresh]);
+                setActiveThreadId(fresh.id);
+            }
+            setHydratedThreads(true);
+        });
+        return () => {
+            cancelled = true;
+        };
+    }, [agentId]);
 
-    const runInChat = async (prompt: string) => {
-        if (typeof window !== "undefined" && window.matchMedia("(min-width: 1024px)").matches) {
-            await chatRef.current?.sendPrompt(prompt);
-            return;
+    useEffect(() => {
+        if (!hydratedThreads) return;
+        saveAgentThreads(agentId, threads);
+    }, [agentId, threads, hydratedThreads]);
+
+    // Load LLM providers + model catalog (IDs only)
+    useEffect(() => {
+        let cancelled = false;
+        void fetchAgentProvidersWithCatalog()
+            .then(({ providers: rows, modelCatalog: catalog }) => {
+                if (!cancelled) {
+                    setProviders(rows);
+                    if (catalog) setModelCatalog(catalog);
+                }
+            })
+            .catch(() => {
+                if (!cancelled) setProviders([]);
+            });
+        return () => {
+            cancelled = true;
+        };
+    }, []);
+
+    // Load runs, approvals, undo, triggers for this agent
+    const loadOps = useCallback(async () => {
+        setOpsLoading(true);
+        try {
+            const [runsRes, aprRes, undoRes, trigRes] = await Promise.all([
+                fetchAgentRuns(undefined, agentId).catch(() => []),
+                fetchApprovals("pending", agentId).catch(() => []),
+                fetchUndoActions("all", agentId).catch(() => []),
+                listAgentTriggers().catch(() => ({ triggers: [], templates: [] })),
+            ]);
+            setAgentRuns(runsRes);
+            setAgentApprovals(aprRes);
+            setAgentUndo(undoRes);
+            setAgentTriggers(trigRes.triggers.filter((t) => t.agentId === agentId));
+        } finally {
+            setOpsLoading(false);
         }
-        goAsk(prompt);
-    };
+    }, [agentId]);
 
-    const handleRefresh = () => {
+    useEffect(() => {
+        let cancelled = false;
+        (async () => {
+            const [runsRes, aprRes, undoRes, trigRes] = await Promise.all([
+                fetchAgentRuns(undefined, agentId).catch(() => []),
+                fetchApprovals("pending", agentId).catch(() => []),
+                fetchUndoActions("all", agentId).catch(() => []),
+                listAgentTriggers().catch(() => ({ triggers: [], templates: [] })),
+            ]);
+            if (cancelled) return;
+            setAgentRuns(runsRes);
+            setAgentApprovals(aprRes);
+            setAgentUndo(undoRes);
+            setAgentTriggers(trigRes.triggers.filter((t) => t.agentId === agentId));
+        })();
+        return () => {
+            cancelled = true;
+        };
+    }, [agentId]);
+
+    // Fetch OAuth status silently (for 1-click Connect inside Tools drawer)
+    useEffect(() => {
+        let cancelled = false;
+        void fetchOAuthStatuses()
+            .then((data) => {
+                if (!cancelled) setOauthStatuses(data);
+            })
+            .catch(() => {
+                /* optional */
+            });
+        return () => {
+            cancelled = true;
+        };
+    }, []);
+
+    // Listen for OAuth popup completion
+    useEffect(() => {
+        const onMessage = (event: MessageEvent) => {
+            if (event.origin !== window.location.origin) return;
+            const data = event.data as { type?: string; status?: string; message?: string; providerId?: string } | null;
+            if (!data || data.type !== "vd_oauth_result") return;
+            setConnectingProviderId(null);
+            if (data.status === "success") {
+                setToastBanner({ tone: "ok", text: data.message || `Connected ${data.providerId || "tool"}.` });
+                onRefresh();
+            } else {
+                setToastBanner({ tone: "err", text: data.message || "Connection failed." });
+            }
+        };
+        window.addEventListener("message", onMessage);
+        return () => window.removeEventListener("message", onMessage);
+    }, [onRefresh]);
+
+    const activeThread = useMemo(
+        () => threads.find((t) => t.id === activeThreadId) || threads[0] || null,
+        [threads, activeThreadId]
+    );
+
+    const handleRefreshAll = useCallback(() => {
         onRefresh();
         void refreshPortfolio();
+        void loadOps();
         if (agentId === "hr_agent") void refreshHrShortlist();
+    }, [onRefresh, refreshPortfolio, loadOps, agentId, refreshHrShortlist]);
+
+    const sendMessage = useCallback(
+        async (text: string) => {
+            const trimmed = text.trim();
+            if (!trimmed || sending || !activeThread) return;
+            setInput("");
+            const targetThreadId = activeThread.id;
+            const currentSessionId = activeThread.sessionId;
+            const nowIso = new Date().toISOString();
+
+            const userMsg: AgentThreadMessage = {
+                id: `u_${Date.now()}`,
+                role: "user",
+                content: trimmed,
+                createdAt: nowIso,
+            };
+
+            setThreads((prev) =>
+                prev.map((thr) =>
+                    thr.id === targetThreadId
+                        ? {
+                              ...thr,
+                              title: thr.messages.length === 0 ? makeThreadTitle(trimmed) : thr.title,
+                              updatedAt: nowIso,
+                              messages: [...thr.messages, userMsg],
+                          }
+                        : thr
+                )
+            );
+            setSending(true);
+            abortRef.current?.abort();
+            abortRef.current = new AbortController();
+
+            requestAnimationFrame(() => {
+                scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: "smooth" });
+            });
+
+            try {
+                const body: Record<string, unknown> = {
+                    message: trimmed,
+                    phase3Agent: agentId,
+                };
+                if (currentSessionId) body.sessionId = currentSessionId;
+                if (agentMode) {
+                    body.agentMode = true;
+                    if (selectedProvider) {
+                        const [prov, mod] = selectedProvider.split("::");
+                        if (prov) body.provider = prov;
+                        if (mod) body.model = mod;
+                    }
+                }
+                const data = await apiRequest("/docs/chat", {
+                    method: "POST",
+                    body: JSON.stringify(body),
+                    signal: abortRef.current.signal,
+                });
+                const nextSessionId = data?.data?.sessionId ? String(data.data.sessionId) : currentSessionId;
+                const reply = String(data?.data?.reply || "No response.");
+                const replyVisuals = Array.isArray(data?.data?.visuals)
+                    ? (data.data.visuals as ChatVisualSpec[])
+                    : [];
+                const steps = Array.isArray(data?.data?.steps)
+                    ? (data.data.steps as AgentStepTraceItem[])
+                    : undefined;
+                const pendingApprovals = Array.isArray(data?.data?.pendingApprovals)
+                    ? (data.data.pendingApprovals as PendingApprovalItem[])
+                    : undefined;
+
+                let artifact: AgentThreadMessage["artifact"];
+                if (replyVisuals.length > 0) {
+                    const artId = `art_${Date.now()}`;
+                    artifact = {
+                        id: artId,
+                        title: replyVisuals[0]?.title || `${meta.shortName} Analytics`,
+                        kind: "visuals",
+                        visuals: replyVisuals as unknown as Array<Record<string, unknown>>,
+                        markdown: reply.length > 180 ? reply : undefined,
+                        createdAt: new Date().toISOString(),
+                    };
+                    setActiveArtifact(toWorkspaceArtifact(artifact));
+                } else if (shouldCreateMarkdownArtifact(reply)) {
+                    const artId = `art_${Date.now()}`;
+                    artifact = {
+                        id: artId,
+                        title: extractArtifactTitle(reply, `${meta.shortName} Brief`),
+                        kind: "markdown",
+                        markdown: reply,
+                        createdAt: new Date().toISOString(),
+                    };
+                }
+
+                const assistantMsg: AgentThreadMessage = {
+                    id: `a_${Date.now()}`,
+                    role: "assistant",
+                    content: reply,
+                    runId: data?.data?.runId,
+                    provider: data?.data?.provider || null,
+                    model: data?.data?.model || null,
+                    steps: steps as unknown as Array<Record<string, unknown>> | undefined,
+                    pendingApprovals: pendingApprovals as unknown as Array<Record<string, unknown>> | undefined,
+                    artifact,
+                    createdAt: new Date().toISOString(),
+                };
+
+                setThreads((prev) =>
+                    prev.map((thr) =>
+                        thr.id === targetThreadId
+                            ? {
+                                  ...thr,
+                                  sessionId: nextSessionId || null,
+                                  updatedAt: new Date().toISOString(),
+                                  messages: [...thr.messages, assistantMsg],
+                              }
+                            : thr
+                    )
+                );
+
+                const shouldRefresh =
+                    data?.data?.model === "agent-analytics" ||
+                    replyVisuals.length > 0 ||
+                    Boolean(steps && steps.length > 0) ||
+                    Boolean(pendingApprovals && pendingApprovals.length > 0);
+                if (shouldRefresh) {
+                    handleRefreshAll();
+                }
+            } catch (e: unknown) {
+                if (e instanceof Error && e.name === "AbortError") return;
+                const msg = e instanceof Error && e.message ? e.message : "Request failed. Please try again.";
+                setThreads((prev) =>
+                    prev.map((thr) =>
+                        thr.id === targetThreadId
+                            ? {
+                                  ...thr,
+                                  updatedAt: new Date().toISOString(),
+                                  messages: [
+                                      ...thr.messages,
+                                      {
+                                          id: `e_${Date.now()}`,
+                                          role: "assistant",
+                                          content: msg,
+                                          createdAt: new Date().toISOString(),
+                                      },
+                                  ],
+                              }
+                            : thr
+                    )
+                );
+            } finally {
+                setSending(false);
+                requestAnimationFrame(() => {
+                    scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: "smooth" });
+                });
+            }
+        },
+        [activeThread, sending, agentId, agentMode, selectedProvider, meta.shortName, handleRefreshAll]
+    );
+
+    // Handle ?q= initial prompt from /agents quick-launch bar
+    useEffect(() => {
+        if (!hydratedThreads || !activeThread || !initialPrompt || sentInitialPromptRef.current) return;
+        sentInitialPromptRef.current = true;
+        setTab("agent");
+        if (typeof window !== "undefined") {
+            const url = new URL(window.location.href);
+            url.searchParams.delete("q");
+            window.history.replaceState({}, "", url.pathname + url.search);
+        }
+        void sendMessage(initialPrompt);
+    }, [hydratedThreads, activeThread, initialPrompt, sendMessage, setTab]);
+
+    const handleNewThread = () => {
+        const fresh = createEmptyThread();
+        setThreads((prev) => [fresh, ...prev]);
+        setActiveThreadId(fresh.id);
+        setActiveArtifact(null);
+        setTab("agent");
+    };
+
+    const handleDeleteThread = (threadId: string) => {
+        setThreads((prev) => {
+            const next = prev.filter((t) => t.id !== threadId);
+            if (!next.length) {
+                const fresh = createEmptyThread();
+                setActiveThreadId(fresh.id);
+                return [fresh];
+            }
+            if (activeThreadId === threadId) {
+                setActiveThreadId(next[0].id);
+                setActiveArtifact(null);
+            }
+            return next;
+        });
+    };
+
+    const handleOpenAgentWithPrompt = (prompt?: string) => {
+        setTab("agent");
+        if (prompt) void sendMessage(prompt);
+    };
+
+    const handleConnectTool = async (providerId: string) => {
+        const oauthInfo = oauthStatuses?.providers[providerId];
+        const canInstantPopup =
+            oauthInfo && (oauthInfo.configured || oauthInfo.nangoConfigured) && !oauthInfo.supportsDualOAuth;
+        if (canInstantPopup) {
+            setConnectingProviderId(providerId);
+            try {
+                const started = await startProviderOAuth({ providerId });
+                if (started.mode === "nango") {
+                    router.push(`/admin/integrations?connect=${encodeURIComponent(providerId)}`);
+                    setConnectingProviderId(null);
+                    return;
+                }
+                const popup = window.open(
+                    started.authorizeUrl,
+                    `vd_oauth_${providerId}`,
+                    "width=580,height=720,menubar=no,toolbar=no,status=no"
+                );
+                if (!popup) {
+                    setConnectingProviderId(null);
+                    router.push(`/admin/integrations?connect=${encodeURIComponent(providerId)}`);
+                }
+            } catch {
+                setConnectingProviderId(null);
+                router.push(`/admin/integrations?connect=${encodeURIComponent(providerId)}`);
+            }
+            return;
+        }
+        router.push(`/admin/integrations?connect=${encodeURIComponent(providerId)}`);
+    };
+
+    const handleSyncConnection = async (connectionId: string) => {
+        if (!onSyncIntegration) return;
+        setSyncingId(connectionId);
+        try {
+            const message = await onSyncIntegration(connectionId);
+            setToastBanner({ tone: "ok", text: message || "Sync complete." });
+            handleRefreshAll();
+        } catch (e: unknown) {
+            setToastBanner({ tone: "err", text: e instanceof Error ? e.message : "Sync failed." });
+        } finally {
+            setSyncingId(null);
+        }
     };
 
     const handleApproveShortlist = async (documentIds: string[]) => {
@@ -271,600 +672,572 @@ export default function AgentWorkspaceShell({
         onRefresh();
     };
 
-    const handleApproveReprocess = async (documentIds: string[]) => {
-        const ids = [...new Set(documentIds.map(String).filter(Boolean))];
-        if (!ids.length || actionApproving) return;
-        setActionApproving(true);
-        setActionNote(null);
-        try {
-            const result = await reprocessDocuments(ids);
-            const queued = result.queued.length;
-            const failed = result.failed.length;
-            if (queued > 0) {
-                setActionNote({
-                    tone: failed > 0 ? "err" : "ok",
-                    text:
-                        failed > 0
-                            ? `Queued reprocess for ${queued} file${queued === 1 ? "" : "s"} (${failed} failed). Refresh charts when processing finishes.`
-                            : `Approved — reprocessing ${queued} file${queued === 1 ? "" : "s"}. Refresh charts when processing finishes.`,
-                });
-            } else {
-                setActionNote({
-                    tone: "err",
-                    text: result.failed[0]?.message || "Could not queue reprocess.",
-                });
-            }
-            void refreshPortfolio();
-            onRefresh();
-        } catch (e: unknown) {
-            setActionNote({
-                tone: "err",
-                text: e instanceof Error ? e.message : "Reprocess failed",
-            });
-        } finally {
-            setActionApproving(false);
+    const handleSaveArtifactToNotion = (artifact: WorkspaceArtifact) => {
+        const content = artifact.markdown || `Summary for ${artifact.title}`;
+        void sendMessage(`Save this into a new Notion page titled "${artifact.title}":\n\n${content.slice(0, 2000)}`);
+    };
+
+    const openUploadModal = (initialFiles?: File[]) => {
+        setUploadInitialFiles(initialFiles && initialFiles.length > 0 ? initialFiles : null);
+        setUploadOpen(true);
+    };
+
+    const topTabs: Array<{ id: WorkspaceTopTab; label: string; badge?: number }> = [
+        { id: "agent", label: "Agent" },
+        { id: "dashboard", label: "Dashboard" },
+        { id: "runs", label: "Runs & Rules", badge: agentApprovals.length || undefined },
+    ];
+
+    const messages = activeThread?.messages || [];
+    const starterCards = AGENT_STARTER_CARDS[agentId] || [];
+
+    const handleToggleToolsDrawer = () => {
+        if (activeArtifact) {
+            setActiveArtifact(null);
+            setDesktopDrawerOpen(true);
+            return;
+        }
+        if (typeof window !== "undefined" && window.innerWidth < 1280) {
+            setMobileDrawerOpen((v) => !v);
+        } else {
+            setDesktopDrawerOpen((v) => !v);
         }
     };
 
-    const openChartView = (viewId: string) => {
-        onViewChange(viewId as AnalyticsPanelView);
-        setTab("charts");
-    };
-
-    const [integrationSyncNote, setIntegrationSyncNote] = useState<{
-        tone: "ok" | "err";
-        text: string;
-    } | null>(null);
-
-    const handleIntegrationSync = async (connectionId: string) => {
-        if (!onSyncIntegration) return;
-        setSyncingId(connectionId);
-        setIntegrationSyncNote(null);
-        try {
-            const message = await onSyncIntegration(connectionId);
-            setIntegrationSyncNote({
-                tone: "ok",
-                text: message || "Sync complete",
-            });
-            handleRefresh();
-        } catch (e: unknown) {
-            const msg = e instanceof Error ? e.message : "Sync failed";
-            setIntegrationSyncNote({ tone: "err", text: msg });
-        } finally {
-            setSyncingId(null);
-        }
-    };
-
-    const renderConnectedSystems = () => (
-        <AgentConnectedSystemsPanel
-            agentName={meta.shortName}
-            accent={meta.accent}
-            connections={integrations}
-            loading={integrationsLoading}
-            syncingId={syncingId}
-            onSync={onSyncIntegration ? handleIntegrationSync : undefined}
-            syncNote={integrationSyncNote}
-        />
-    );
-
-    const agentSnapshot =
-        financeSnapshot || hrSnapshot || procSnapshot || compSnapshot || null;
-
-    const openHrReports = () => {
-        setTab("reports");
-        setHrReportsView("reports");
-    };
-    const openHrOutreach = () => {
-        setTab("reports");
-        setHrReportsView("outreach");
-    };
-
-    const renderHome = () => (
-        <AgentCommandDashboard
-            agentId={agentId}
-            agentName={meta.shortName}
-            tagline={meta.tagline}
-            accent={meta.accent}
-            accentMuted={meta.accentMuted}
-            kpis={spotlight}
-            metrics={metrics}
-            attention={attention}
-            plainSummary={plainSummary}
-            visuals={visuals}
-            skippedFiles={portfolio.filter((f) => !f.inCharts)}
-            loading={loading}
-            lastUpdated={lastUpdated}
-            headline={agentSnapshot?.headline}
-            subline={agentSnapshot?.subline}
-            pillars={agentSnapshot?.pillars}
-            priorities={agentSnapshot?.priorities}
-            integrations={integrations}
-            onAsk={(p) => void runInChat(p)}
-            onOpenChart={openChartView}
-            onOpenFix={() => setTab("fix")}
-            onOpenReports={agentId === "hr_agent" ? openHrReports : () => setTab("reports")}
-            onOpenOutreach={agentId === "hr_agent" ? openHrOutreach : undefined}
-            onOpenAnalytics={() => setTab("charts")}
-            onRefresh={handleRefresh}
-            onApproveShortlist={agentId === "hr_agent" ? handleApproveShortlist : undefined}
-            onApproveReprocess={handleApproveReprocess}
-            skippedDocumentIds={skippedDocumentIds}
-            shortlistApproving={agentId === "hr_agent" ? hrShortlistApproving : false}
-            actionApproving={actionApproving}
-            shortlistNote={
-                agentId === "hr_agent" ? hrShortlistNote || actionNote : actionNote
-            }
-            onDismissShortlistNote={() => {
-                setActionNote(null);
-                if (agentId === "hr_agent") clearHrShortlistNote();
-            }}
-            onSyncConnection={onSyncIntegration ? handleIntegrationSync : undefined}
-            footer={renderConnectedSystems()}
-            hrShortlist={agentId === "hr_agent" ? hrShortlist : undefined}
-            hrPendingShortlistRows={agentId === "hr_agent" ? hrPendingShortlistRows : undefined}
-            hrPendingShortlistIds={agentId === "hr_agent" ? hrPendingShortlistIds : undefined}
-            hrShortlistLoading={agentId === "hr_agent" ? hrShortlistLoading : undefined}
-            hrShortlistApprovingId={agentId === "hr_agent" ? hrShortlistApprovingId : undefined}
-        />
-    );
-
-    const renderCharts = () => (
-        <div className="flex flex-col">
-            {agentId === "finance_agent" && financeSnapshot ? (
-                <AgentFinanceAnalyticsPanel
-                    accent={meta.accent}
-                    snapshot={financeSnapshot}
-                    visuals={visuals}
-                    loading={loading}
-                    documentCount={documentCount}
-                    scopeMode={scopeMode}
-                    coverage={coverage}
-                    view={view}
-                    onViewChange={onViewChange}
-                    onRefresh={handleRefresh}
-                    onRunPrompt={(p) => void runInChat(p)}
-                    onClose={() => setTab("home")}
-                />
-            ) : agentId === "hr_agent" && hrSnapshot ? (
-                <AgentHrAnalyticsPanel
-                    accent={meta.accent}
-                    snapshot={hrSnapshot}
-                    visuals={visuals}
-                    loading={loading}
-                    documentCount={documentCount}
-                    scopeMode={scopeMode}
-                    coverage={coverage}
-                    view={view}
-                    onViewChange={onViewChange}
-                    onRefresh={handleRefresh}
-                    onRunPrompt={(p) => void runInChat(p)}
-                    onClose={() => setTab("home")}
-                    onOpenOutreach={openHrOutreach}
-                    hrShortlist={hrShortlist}
-                    hrPendingShortlistRows={hrPendingShortlistRows}
-                    hrPendingShortlistIds={hrPendingShortlistIds}
-                    hrShortlistLoading={hrShortlistLoading}
-                    hrShortlistApproving={hrShortlistApproving}
-                    hrShortlistApprovingId={hrShortlistApprovingId}
-                    onApproveShortlist={handleApproveShortlist}
-                />
-            ) : agentId === "procurement_agent" && procSnapshot ? (
-                <AgentProcurementAnalyticsPanel
-                    accent={meta.accent}
-                    snapshot={procSnapshot}
-                    visuals={visuals}
-                    loading={loading}
-                    documentCount={documentCount}
-                    scopeMode={scopeMode}
-                    coverage={coverage}
-                    view={view}
-                    onViewChange={onViewChange}
-                    onRefresh={handleRefresh}
-                    onRunPrompt={(p) => void runInChat(p)}
-                    onClose={() => setTab("home")}
-                />
-            ) : agentId === "compliance_agent" && compSnapshot ? (
-                <AgentComplianceAnalyticsPanel
-                    accent={meta.accent}
-                    snapshot={compSnapshot}
-                    visuals={visuals}
-                    loading={loading}
-                    documentCount={documentCount}
-                    scopeMode={scopeMode}
-                    coverage={coverage}
-                    view={view}
-                    onViewChange={onViewChange}
-                    onRefresh={handleRefresh}
-                    onRunPrompt={(p) => void runInChat(p)}
-                    onClose={() => setTab("home")}
-                />
-            ) : !loading && visuals.length === 0 ? (
-                <div className="rounded-2xl border border-border bg-surface/30 overflow-hidden flex-1">
-                    <AgentAnalyticsEmptyState
-                        agentId={agentId}
-                        meta={meta}
-                        documentCount={documentCount}
-                        onRunPrompt={(p) => void runInChat(p)}
-                        onOpenCharts={() => setTab("charts")}
-                    />
-                </div>
-            ) : (
-                <div className="rounded-2xl border border-border bg-surface/30 overflow-hidden flex-1 flex flex-col">
-                <ChatAnalyticsSidePanel
-                    layout="page"
-                    open
-                    onClose={() => setTab("home")}
-                    agentId={agentId}
-                    visuals={visuals}
-                    loading={loading}
-                    onRefresh={handleRefresh}
-                    view={view}
-                    onViewChange={onViewChange}
-                    documentCount={documentCount}
-                    unifiedHeader
-                    suppressCoverageBanner
-                    scopeMode={scopeMode}
-                    coverage={coverage}
-                    scopeDocCount={documentCount}
-                    onRunPrompt={(p) => void runInChat(p)}
-                />
-                </div>
-            )}
-        </div>
-    );
-
-    const renderFiles = () =>
-        agentId === "finance_agent" ? (
-            <AgentFinancePortfolioPanel
-                files={portfolio}
-                vaultDocs={vaultDocs}
-                loading={portfolioLoading}
-                accent={meta.accent}
-                onAskFix={(filename) => void runInChat(`Fix ${filename} for charts`)}
-            />
-        ) : agentId === "hr_agent" ? (
-            <AgentHrPortfolioPanel
-                files={portfolio}
-                vaultDocs={vaultDocs}
-                loading={portfolioLoading}
-                accent={meta.accent}
-                onAskFix={(filename) => void runInChat(`Fix ${filename} for charts`)}
-            />
-        ) : agentId === "procurement_agent" ? (
-            <AgentProcurementPortfolioPanel
-                files={portfolio}
-                vaultDocs={vaultDocs}
-                loading={portfolioLoading}
-                accent={meta.accent}
-                onAskFix={(filename) => void runInChat(`Fix ${filename} for charts`)}
-            />
-        ) : agentId === "compliance_agent" ? (
-            <AgentCompliancePortfolioPanel
-                files={portfolio}
-                vaultDocs={vaultDocs}
-                loading={portfolioLoading}
-                accent={meta.accent}
-                onAskFix={(filename) => void runInChat(`Fix ${filename} for charts`)}
-            />
-        ) : (
-            <AgentPortfolioPanel
-                files={portfolio}
-                loading={portfolioLoading}
-                accent={meta.accent}
-                onAskFix={(filename) => void runInChat(`Fix ${filename} for charts`)}
-            />
-        );
-
-    const renderReports = () => (
-        <div className="space-y-4">
-            {agentId === "finance_agent" && financeSnapshot && (
-                <AgentFinanceReportsPanel
-                    snapshot={financeSnapshot}
-                    accent={meta.accent}
-                    visuals={visuals}
-                    onRunInChat={(p) => void runInChat(p)}
-                />
-            )}
-            {agentId === "hr_agent" && hrSnapshot && (
-                <>
-                    <div className="flex gap-1 p-1 rounded-xl border border-border bg-surface/40 w-fit">
-                        <button
-                            type="button"
-                            onClick={() => setHrReportsView("reports")}
-                            className={cn(
-                                "rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors",
-                                hrReportsView === "reports"
-                                    ? "bg-accent-muted text-accent shadow-sm"
-                                    : "text-foreground-muted hover:text-foreground"
-                            )}
-                        >
-                            Reports & PDFs
-                        </button>
-                        <button
-                            type="button"
-                            onClick={() => setHrReportsView("outreach")}
-                            className={cn(
-                                "rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors",
-                                hrReportsView === "outreach"
-                                    ? "bg-accent-muted text-accent shadow-sm"
-                                    : "text-foreground-muted hover:text-foreground"
-                            )}
-                        >
-                            Candidate outreach
-                        </button>
-                    </div>
-                    {hrReportsView === "reports" ? (
-                        <AgentHrReportsPanel
-                            snapshot={hrSnapshot}
-                            accent={meta.accent}
-                            visuals={visuals}
-                            hrShortlist={hrShortlist}
-                            onOpenOutreach={() => setHrReportsView("outreach")}
-                            onRunInChat={(p) => void runInChat(p)}
-                        />
-                    ) : (
-                        <AgentHrOutreachPanel
-                            accent={meta.accent}
-                            accentMuted={meta.accentMuted}
-                            onRunInChat={(p) => void runInChat(p)}
-                        />
-                    )}
-                </>
-            )}
-            {agentId === "procurement_agent" && procSnapshot && (
-                <AgentProcurementReviewPanel
-                    snapshot={procSnapshot}
-                    accent={meta.accent}
-                    visuals={visuals}
-                    onRunInChat={(p) => void runInChat(p)}
-                />
-            )}
-            {agentId === "compliance_agent" && compSnapshot && (
-                <AgentComplianceReportsPanel
-                    snapshot={compSnapshot}
-                    accent={meta.accent}
-                    visuals={visuals}
-                    onRunInChat={(p) => void runInChat(p)}
-                />
-            )}
-            {agentId !== "hr_agent" && (
-                <AgentReportsPanel
-                    agentId={agentId}
-                    accent={meta.accent}
-                    accentMuted={meta.accentMuted}
-                    shortName={meta.shortName}
-                    visuals={visuals}
-                    onRunInChat={(p) => void runInChat(p)}
-                    onOpenFullChat={goAsk}
-                />
-            )}
-        </div>
-    );
-
-    const renderFix = () => (
-        <div className="space-y-4 animate-in fade-in duration-300">
-            <div
-                className="rounded-2xl border px-4 py-3 flex flex-wrap items-center justify-between gap-3"
-                style={{ borderColor: `${meta.accent}33`, backgroundColor: meta.accentMuted }}
-            >
-                <div>
-                    <p className="text-sm font-bold">Fix queue</p>
-                    <p className="text-xs text-foreground-muted mt-0.5">
-                        {fixCount === 0
-                            ? "All portfolio files are chart-ready"
-                            : `${fixCount} file${fixCount === 1 ? "" : "s"} blocking full analytics`}
-                    </p>
-                </div>
-                {fixCount > 0 && (
-                    <button
-                        type="button"
-                        onClick={() => void runInChat("Why are some files not in charts? Summarize fixes needed.")}
-                        className="btn-secondary rounded-xl px-3 py-2 text-xs font-semibold"
-                    >
-                        Ask AI to diagnose all
-                    </button>
-                )}
-            </div>
-            <div className="space-y-2">
-            {skippedFiles.length === 0 ? (
-                <div className="rounded-2xl border border-dashed py-16 text-center">
-                    <Sparkles size={36} className="mx-auto text-emerald-500 mb-3" />
-                    <p className="text-sm font-semibold">All clear</p>
-                    <button type="button" onClick={() => setTab("charts")} className="mt-3 text-sm text-accent font-medium">
-                        View analytics →
-                    </button>
-                </div>
-            ) : (
-                skippedFiles.map((f) => (
-                    <div
-                        key={f.documentId}
-                        className="rounded-xl border border-amber-500/20 bg-amber-500/5 px-4 py-3 flex flex-wrap items-center gap-3"
-                    >
-                        <AlertCircle size={16} className="text-amber-600 shrink-0" />
-                        <div className="flex-1 min-w-0">
-                            <Link
-                                href={`/documents/${f.documentId}/details`}
-                                className="text-sm font-semibold hover:text-accent truncate block"
-                            >
-                                {f.filename}
-                            </Link>
-                            <p className="text-xs text-foreground-muted">{f.detail || f.status}</p>
-                        </div>
-                        <button
-                            type="button"
-                            onClick={() => void runInChat(`Why is ${f.filename} not in charts?`)}
-                            className="btn-secondary rounded-lg px-3 py-1.5 text-xs"
-                        >
-                            Ask AI
-                        </button>
-                        <Link href={`/documents/${f.documentId}/details`} className="text-xs text-accent">
-                            Open →
-                        </Link>
-                    </div>
-                ))
-            )}
-            </div>
-        </div>
-    );
-
-    const mainContent = (
-        <>
-            {tab === "home" && renderHome()}
-            {tab === "charts" && renderCharts()}
-            {tab === "files" && renderFiles()}
-            {tab === "reports" && renderReports()}
-            {tab === "fix" && renderFix()}
-            {tab === "ask" && (
-                <div className="lg:hidden h-[min(70vh,640px)]">
-                    <AgentWorkspaceChatRail
-                        agentId={agentId}
-                        shortName={meta.shortName}
-                        accent={meta.accent}
-                        onAnalyticsReply={onRefresh}
-                        className="h-full"
-                    />
-                </div>
-            )}
-        </>
-    );
-
-    const showPulse = tab === "files" || tab === "reports" || tab === "fix";
+    const showArtifactSplit = tab === "agent" && Boolean(activeArtifact);
+    const showDesktopDrawer = !showArtifactSplit && desktopDrawerOpen;
+    const showMobileDrawer = !showArtifactSplit && mobileDrawerOpen;
 
     return (
-        <div className="flex flex-col h-full min-h-0 bg-background relative lg:overflow-hidden">
-            <div
-                className="pointer-events-none absolute inset-0 opacity-[0.35]"
-                style={{
-                    background: `radial-gradient(ellipse 70% 50% at 100% 0%, ${meta.accentMuted}, transparent 50%)`,
-                }}
-            />
-
-            <header className="relative shrink-0 border-b border-border bg-surface/40 backdrop-blur-md">
-                <div className="max-w-[1600px] mx-auto px-4 sm:px-6 lg:px-8 pt-2.5 pb-2 space-y-2">
-                    <div className="flex flex-wrap items-start justify-between gap-3">
-                        <div className="flex items-center gap-3">
-                            <Link
-                                href="/agents"
-                                className="text-[10px] font-semibold text-foreground-muted hover:text-accent uppercase tracking-wider"
-                            >
-                                ← All workspaces
-                            </Link>
+        <div className="flex flex-col h-full min-h-0 bg-background overflow-hidden">
+            {/* Slim single-row 52px top bar (Option C) */}
+            <header className="shrink-0 h-[52px] border-b border-border bg-surface px-4 sm:px-5 flex items-center justify-between gap-3">
+                <div className="flex items-center gap-5 min-w-0 h-full">
+                    <div className="flex items-center gap-2.5 shrink-0">
+                        <div
+                            className="h-7 w-7 rounded-lg flex items-center justify-center shrink-0"
+                            style={{ backgroundColor: meta.accentMuted, color: meta.accent }}
+                        >
+                            <Icon size={15} />
                         </div>
-                        <div className="flex flex-wrap items-center gap-2">
-                            {onLiveChange && (
+                        <span className="text-[14px] font-semibold tracking-tight text-foreground truncate">
+                            {meta.shortName}
+                        </span>
+                    </div>
+
+                    <nav className="flex items-center gap-1 h-full overflow-x-auto scrollbar-none" aria-label="Workspace sections">
+                        {topTabs.map((t) => {
+                            const active = tab === t.id;
+                            return (
                                 <button
+                                    key={t.id}
                                     type="button"
-                                    onClick={() => onLiveChange(!live)}
+                                    onClick={() => setTab(t.id)}
                                     className={cn(
-                                        "rounded-lg px-2.5 py-1.5 text-[11px] font-semibold border",
-                                        live
-                                            ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-400"
-                                            : "border-border text-foreground-muted"
+                                        "relative h-full px-3 inline-flex items-center gap-1.5 text-[13px] whitespace-nowrap transition-colors shrink-0",
+                                        active
+                                            ? "font-semibold text-foreground"
+                                            : "font-medium text-foreground-muted hover:text-foreground"
                                     )}
                                 >
-                                    {live ? "● Live" : "Paused"}
+                                    {t.label}
+                                    {t.badge !== undefined && t.badge > 0 && (
+                                        <span className="rounded-full bg-amber-500 text-white px-1.5 py-0.5 text-[9.5px] font-bold leading-none tabular-nums">
+                                            {t.badge}
+                                        </span>
+                                    )}
+                                    {active && (
+                                        <span className="absolute bottom-0 left-2 right-2 h-[2px] rounded-full bg-sky-600" />
+                                    )}
                                 </button>
-                            )}
-                            {lastUpdated && (
-                                <span className="text-[10px] text-foreground-muted hidden sm:inline">
-                                    {formatUpdated(lastUpdated)}
-                                </span>
-                            )}
-                            <button
-                                type="button"
-                                onClick={handleRefresh}
-                                disabled={loading}
-                                className="btn-secondary rounded-xl px-3 py-2 text-xs inline-flex items-center gap-1.5 disabled:opacity-50"
-                            >
-                                <RefreshCw size={13} className={loading ? "animate-spin" : ""} />
-                                Sync
-                            </button>
-                            {visuals.length > 0 && (
-                                <button
-                                    type="button"
-                                    onClick={() => downloadVisualsCsv(visuals, `${agentId}-export.csv`)}
-                                    className="btn-secondary rounded-xl px-3 py-2 text-xs inline-flex items-center gap-1.5"
-                                >
-                                    <Download size={13} /> CSV
-                                </button>
-                            )}
-                        </div>
-                    </div>
+                            );
+                        })}
+                    </nav>
+                </div>
 
-                    <div className="flex flex-wrap items-center gap-3">
-                        <div
-                            className="h-9 w-9 rounded-xl flex items-center justify-center shrink-0"
-                            style={{ backgroundColor: meta.accentMuted }}
+                <div className="flex items-center gap-2 shrink-0">
+                    {tab !== "agent" && (
+                        <button
+                            type="button"
+                            onClick={handleRefreshAll}
+                            disabled={loading || opsLoading}
+                            aria-label="Refresh workspace"
+                            title="Refresh"
+                            className="hidden sm:inline-flex h-8 w-8 items-center justify-center rounded-lg border border-border bg-surface text-foreground-muted hover:text-foreground hover:bg-surface-2 disabled:opacity-50"
                         >
-                            <Icon size={18} style={{ color: meta.accent }} />
-                        </div>
-                        <div className="flex-1 min-w-0">
-                            <h1 className="text-lg font-bold tracking-tight">{meta.shortName} workspace</h1>
-                            <p className="text-[11px] text-foreground-muted line-clamp-1">{meta.tagline}</p>
-                        </div>
-                    </div>
+                            <RefreshCw size={13} className={loading || opsLoading ? "animate-spin" : ""} />
+                        </button>
+                    )}
 
-                    <AgentWorkspaceNav agents={agentOptions} currentAgentId={agentId} />
+                    <button
+                        type="button"
+                        onClick={handleToggleToolsDrawer}
+                        aria-pressed={showDesktopDrawer || showMobileDrawer}
+                        className={cn(
+                            "inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-[12px] font-medium transition-colors",
+                            showDesktopDrawer || showMobileDrawer
+                                ? "border-sky-300 bg-sky-50 text-sky-800 dark:bg-sky-500/15 dark:text-sky-300"
+                                : "border-border bg-surface text-foreground hover:bg-surface-2"
+                        )}
+                    >
+                        <Zap size={12} className={connectedCount > 0 ? "text-amber-500 fill-amber-400" : "text-foreground-muted"} />
+                        <span className="hidden sm:inline">Tools</span>
+                        <span className="tabular-nums text-[11px] opacity-80">
+                            {connectedCount}/{featuredCount}
+                        </span>
+                    </button>
+
+                    <button
+                        type="button"
+                        onClick={() => openUploadModal()}
+                        className="inline-flex items-center gap-1.5 rounded-lg bg-sky-600 px-3 py-1.5 text-[12px] font-semibold text-white hover:bg-sky-700 transition-colors"
+                    >
+                        <Plus size={13} strokeWidth={2.5} />
+                        <span className="hidden sm:inline">Upload</span>
+                    </button>
                 </div>
             </header>
 
-            <div className="relative shrink-0 border-b border-border bg-surface/20 py-1.5">
-                <div className="max-w-[1600px] mx-auto px-4 sm:px-6 lg:px-8 flex flex-wrap items-center justify-between gap-2">
-                    <AgentWorkspaceTabs
-                        tabs={DESKTOP_TABS}
-                        mobileTabs={[...DESKTOP_TABS, MOBILE_ASK_TAB]}
-                        active={tab}
-                        accent={meta.accent}
-                        fixCount={fixCount}
-                        onChange={setTab}
-                    />
-                    <div className="hidden sm:flex items-center gap-3 text-[10px] font-semibold uppercase tracking-wider text-foreground-muted">
-                        {metrics.skippedDocs > 0 && (
-                            <span className="text-amber-700 dark:text-amber-400 tabular-nums normal-case">
-                                {metrics.skippedDocs} issue{metrics.skippedDocs === 1 ? "" : "s"}
-                            </span>
-                        )}
-                        {live !== undefined && (
-                            <span className={live ? "text-emerald-600 dark:text-emerald-400" : ""}>
-                                {live ? "● Live" : "Paused"}
-                            </span>
-                        )}
-                    </div>
+            {toastBanner && (
+                <div
+                    className={cn(
+                        "shrink-0 px-4 py-2 text-xs font-medium flex items-center justify-between gap-2 border-b",
+                        toastBanner.tone === "ok"
+                            ? "bg-emerald-50 border-emerald-200 text-emerald-800"
+                            : "bg-rose-50 border-rose-200 text-rose-700"
+                    )}
+                    role="status"
+                >
+                    <span>{toastBanner.text}</span>
+                    <button
+                        type="button"
+                        onClick={() => setToastBanner(null)}
+                        aria-label="Dismiss message"
+                        className="p-0.5 rounded hover:bg-black/5"
+                    >
+                        <X size={13} />
+                    </button>
                 </div>
-            </div>
+            )}
 
-            <div className="relative flex-1 min-h-0 flex flex-col overflow-hidden">
-                {showPulse && (
-                    <div className="shrink-0 max-w-[1600px] w-full mx-auto px-4 sm:px-6 lg:px-8 pt-2 pb-1">
-                        <AgentWorkspacePulse
-                            shortName={meta.shortName}
-                            metrics={metrics}
-                            pulse={pulse}
-                            accent={meta.accent}
-                            live={live}
-                            lastUpdated={lastUpdated}
-                            onPrimaryAction={pulse.primaryAction !== "none" ? handlePulsePrimaryAction : undefined}
+            {/* Main workspace body */}
+            <div className="flex-1 min-h-0 flex overflow-hidden relative">
+                {/* Left / Center Stage */}
+                <div
+                    className={cn(
+                        "min-w-0 min-h-0 flex flex-col flex-1",
+                        showArtifactSplit && "xl:w-1/2 xl:flex-none"
+                    )}
+                >
+                    {tab === "agent" && (
+                        <>
+                            <div ref={scrollRef} className="flex-1 min-h-0 overflow-y-auto px-4 sm:px-6">
+                                <div className="max-w-3xl mx-auto pt-6 sm:pt-8 pb-8 space-y-6">
+                                    {messages.length === 0 ? (
+                                        <div className="pt-4 sm:pt-10 space-y-7">
+                                            <div className="text-center space-y-2.5">
+                                                <div
+                                                    className="h-12 w-12 rounded-2xl mx-auto flex items-center justify-center"
+                                                    style={{ backgroundColor: meta.accentMuted, color: meta.accent }}
+                                                >
+                                                    <Icon size={22} />
+                                                </div>
+                                                <h1 className="text-xl sm:text-2xl font-semibold tracking-tight text-foreground">
+                                                    {meta.shortName} Agent
+                                                </h1>
+                                                <p className="text-[13px] text-foreground-muted max-w-md mx-auto leading-relaxed">
+                                                    {meta.tagline}
+                                                </p>
+                                            </div>
+
+                                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 max-w-2xl mx-auto">
+                                                {starterCards.map((card) => (
+                                                    <button
+                                                        key={card.title}
+                                                        type="button"
+                                                        onClick={() => void sendMessage(card.prompt)}
+                                                        className="text-left rounded-xl border border-border bg-surface px-4 py-3 hover:border-sky-300 hover:bg-surface-2/40 transition-all group"
+                                                    >
+                                                        <p className="text-[13px] font-semibold text-foreground group-hover:text-sky-700 transition-colors">
+                                                            {card.title}
+                                                        </p>
+                                                        <p className="text-[11.5px] text-foreground-muted mt-0.5 line-clamp-1">
+                                                            {card.subtitle}
+                                                        </p>
+                                                    </button>
+                                                ))}
+                                            </div>
+                                        </div>
+                                    ) : (
+                                        messages.map((m) => {
+                                            const steps = (m.steps || []) as unknown as AgentStepTraceItem[];
+                                            const approvals = (m.pendingApprovals || []) as unknown as PendingApprovalItem[];
+                                            const isTraceOpen = Boolean(expandedTraces[m.id]);
+
+                                            if (m.role === "user") {
+                                                return (
+                                                    <div key={m.id} className="flex justify-end">
+                                                        <div className="max-w-[82%] rounded-2xl bg-surface-2/90 border border-border/70 px-4 py-2.5 text-[14px] leading-relaxed text-foreground">
+                                                            {m.content}
+                                                        </div>
+                                                    </div>
+                                                );
+                                            }
+
+                                            return (
+                                                <div key={m.id} className="space-y-2.5">
+                                                    {/* Compact tool trace pills (Option A / C) */}
+                                                    {steps.length > 0 && (
+                                                        <div className="flex flex-wrap items-center gap-1.5">
+                                                            {steps.map((step) => {
+                                                                const ok = step.status === "completed";
+                                                                const fail = step.status === "failed";
+                                                                const apr = step.status === "awaiting_approval";
+                                                                return (
+                                                                    <button
+                                                                        key={step.stepIndex}
+                                                                        type="button"
+                                                                        onClick={() =>
+                                                                            setExpandedTraces((prev) => ({
+                                                                                ...prev,
+                                                                                [m.id]: !prev[m.id],
+                                                                            }))
+                                                                        }
+                                                                        className={cn(
+                                                                            "inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-[11px] font-medium transition-colors",
+                                                                            ok
+                                                                                ? "border-emerald-200 bg-emerald-50 text-emerald-800 hover:bg-emerald-100/70"
+                                                                                : fail
+                                                                                  ? "border-rose-200 bg-rose-50 text-rose-700"
+                                                                                  : apr
+                                                                                    ? "border-amber-200 bg-amber-50 text-amber-800"
+                                                                                    : "border-border bg-surface text-foreground-muted"
+                                                                        )}
+                                                                    >
+                                                                        {ok ? (
+                                                                            <CheckCircle2 size={12} className="shrink-0" />
+                                                                        ) : fail ? (
+                                                                            <XCircle size={12} className="shrink-0" />
+                                                                        ) : apr ? (
+                                                                            <ShieldAlert size={12} className="shrink-0" />
+                                                                        ) : null}
+                                                                        <span className="truncate max-w-[260px]">
+                                                                            {summarizeStepPill(step)}
+                                                                        </span>
+                                                                        <ChevronDown
+                                                                            size={10}
+                                                                            className={cn(
+                                                                                "opacity-60 transition-transform",
+                                                                                isTraceOpen && "rotate-180"
+                                                                            )}
+                                                                        />
+                                                                    </button>
+                                                                );
+                                                            })}
+                                                        </div>
+                                                    )}
+
+                                                    {isTraceOpen && steps.length > 0 && (
+                                                        <AgentStepTrace steps={steps} runId={m.runId} defaultOpen />
+                                                    )}
+
+                                                    {/* Clean borderless assistant prose */}
+                                                    <div className="text-[14px] leading-relaxed text-foreground">
+                                                        <WorkspaceChatMarkdown content={m.content} />
+                                                    </div>
+
+                                                    {/* Clickable Artifact chip card (Option C) */}
+                                                    {m.artifact && (
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => setActiveArtifact(toWorkspaceArtifact(m.artifact))}
+                                                            className={cn(
+                                                                "inline-flex items-center gap-2.5 rounded-xl border px-3.5 py-2.5 text-left transition-all",
+                                                                activeArtifact?.id === m.artifact.id
+                                                                    ? "border-sky-400 bg-sky-50/80 text-sky-900"
+                                                                    : "border-border bg-surface hover:border-sky-300 hover:bg-sky-50/40"
+                                                            )}
+                                                        >
+                                                            <FileText size={15} className="text-sky-600 shrink-0" />
+                                                            <span className="text-[12.5px] font-semibold truncate max-w-[280px]">
+                                                                {m.artifact.title}
+                                                            </span>
+                                                            <span className="text-[11px] font-medium text-sky-600 shrink-0">
+                                                                {activeArtifact?.id === m.artifact.id
+                                                                    ? "Preview open"
+                                                                    : "Open preview →"}
+                                                            </span>
+                                                        </button>
+                                                    )}
+
+                                                    {/* Inline Tier-3 Approval Cards */}
+                                                    {approvals.length > 0 && (
+                                                        <div className="space-y-2.5 pt-1">
+                                                            {approvals.map((apr) => (
+                                                                <AgentApprovalCard
+                                                                    key={apr.approvalId}
+                                                                    approval={apr}
+                                                                    onResolved={(outcome) => {
+                                                                        if (outcome.resumedReply && activeThread) {
+                                                                            const targetId = activeThread.id;
+                                                                            setThreads((prev) =>
+                                                                                prev.map((thr) =>
+                                                                                    thr.id === targetId
+                                                                                        ? {
+                                                                                              ...thr,
+                                                                                              updatedAt: new Date().toISOString(),
+                                                                                              messages: [
+                                                                                                  ...thr.messages,
+                                                                                                  {
+                                                                                                      id: `res_${Date.now()}`,
+                                                                                                      role: "assistant",
+                                                                                                      content: outcome.resumedReply!,
+                                                                                                      runId: apr.runId,
+                                                                                                      steps: outcome.resumedSteps,
+                                                                                                      pendingApprovals: outcome.nextApprovals as unknown as Array<Record<string, unknown>> | undefined,
+                                                                                                      createdAt: new Date().toISOString(),
+                                                                                                  },
+                                                                                              ],
+                                                                                          }
+                                                                                        : thr
+                                                                                )
+                                                                            );
+                                                                        }
+                                                                        handleRefreshAll();
+                                                                    }}
+                                                                />
+                                                            ))}
+                                                        </div>
+                                                    )}
+
+                                                    {m.provider && m.model && (
+                                                        <p className="text-[10px] text-foreground-muted font-mono">
+                                                            via {m.provider} / {m.model}
+                                                        </p>
+                                                    )}
+                                                </div>
+                                            );
+                                        })
+                                    )}
+
+                                    {sending && (
+                                        <div className="flex items-center gap-2 text-xs text-foreground-muted">
+                                            <Loader2 size={14} className="animate-spin text-sky-600" />
+                                            <span>{agentMode ? "Running agent…" : "Thinking…"}</span>
+                                        </div>
+                                    )}
+                                </div>
+                            </div>
+
+                            {/* Floating bottom composer */}
+                            <div className="shrink-0 relative px-4 sm:px-6 pb-4 pt-3 bg-background">
+                                <div className="pointer-events-none absolute -top-6 left-0 right-0 h-6 bg-linear-to-t from-background to-transparent" />
+                                <div className="max-w-3xl mx-auto">
+                                    <AgentWorkspaceComposer
+                                        idPrefix={agentId}
+                                        value={input}
+                                        onChange={setInput}
+                                        onSend={() => void sendMessage(input)}
+                                        onStop={() => {
+                                            abortRef.current?.abort();
+                                            setSending(false);
+                                        }}
+                                        onAttachClick={() => openUploadModal()}
+                                        sending={sending}
+                                        placeholder={`Ask or tell ${meta.shortName} what to do…`}
+                                        agentMode={agentMode}
+                                        onToggleAgentMode={() => setAgentMode((v) => !v)}
+                                        providers={providers}
+                                        modelCatalog={modelCatalog}
+                                        selectedProvider={selectedProvider}
+                                        onSelectedProviderChange={setSelectedProvider}
+                                    />
+                                </div>
+                            </div>
+                        </>
+                    )}
+
+                    {tab === "dashboard" && (
+                        <div className="flex-1 min-h-0 overflow-y-auto">
+                            <AgentWorkspaceDashboard
+                                agentId={agentId}
+                                meta={meta}
+                                subView={dashboardView}
+                                onSubViewChange={setDashboardView}
+                                hrReportsView={hrReportsView}
+                                onHrReportsViewChange={setHrReportsView}
+                                visuals={visuals}
+                                loading={loading}
+                                documentCount={documentCount}
+                                scopeMode={scopeMode}
+                                coverage={coverage}
+                                metrics={metrics}
+                                kpis={spotlight}
+                                portfolio={portfolio}
+                                portfolioLoading={portfolioLoading}
+                                vaultDocs={vaultDocs}
+                                connectedToolsCount={connectedCount}
+                                pendingApprovalsCount={agentApprovals.length}
+                                view={view}
+                                onViewChange={onViewChange}
+                                onRefresh={handleRefreshAll}
+                                onOpenAgent={handleOpenAgentWithPrompt}
+                                onOpenUpload={() => openUploadModal()}
+                                financeSnapshot={financeSnapshot}
+                                hrSnapshot={hrSnapshot}
+                                procSnapshot={procSnapshot}
+                                compSnapshot={compSnapshot}
+                                hrShortlist={hrShortlist}
+                                hrPendingShortlistRows={hrPendingShortlistRows}
+                                hrPendingShortlistIds={hrPendingShortlistIds}
+                                hrShortlistLoading={hrShortlistLoading}
+                                hrShortlistApproving={hrShortlistApproving}
+                                hrShortlistApprovingId={hrShortlistApprovingId}
+                                onApproveShortlist={handleApproveShortlist}
+                                onOpenFullChat={(p) => {
+                                    const base = agentChatPath(agentId);
+                                    router.push(p ? `${base}&q=${encodeURIComponent(p)}` : base);
+                                }}
+                            />
+                        </div>
+                    )}
+
+                    {tab === "runs" && (
+                        <div className="flex-1 min-h-0 overflow-y-auto">
+                            <AgentWorkspaceRunsPanel
+                                agentName={meta.shortName}
+                                approvals={agentApprovals}
+                                runs={agentRuns}
+                                undoActions={agentUndo}
+                                triggers={agentTriggers}
+                                loading={opsLoading}
+                                onRefresh={() => void loadOps()}
+                            />
+                        </div>
+                    )}
+                </div>
+
+                {/* Right Pane: Live Artifact Split (Option C) */}
+                {showArtifactSplit && activeArtifact && (
+                    <div className="hidden xl:flex xl:w-1/2 min-h-0 flex-col">
+                        <AgentWorkspaceArtifactPane
+                            artifact={activeArtifact}
+                            notionConnected={notionConnected}
+                            onSaveToNotion={handleSaveArtifactToNotion}
+                            onClose={() => setActiveArtifact(null)}
                         />
                     </div>
                 )}
-                <div className="flex-1 min-h-0 max-w-[1600px] w-full mx-auto px-4 sm:px-6 lg:px-8 py-2 overflow-hidden">
-                    <div className="h-full min-h-0 grid grid-cols-1 lg:grid-cols-[minmax(272px,300px)_1fr] gap-3 overflow-hidden">
-                        <div className="hidden lg:flex flex-col min-h-0 h-full">
-                            <AgentWorkspaceChatRail
-                                ref={chatRef}
-                                agentId={agentId}
-                                shortName={meta.shortName}
-                                accent={meta.accent}
-                                onAnalyticsReply={handleRefresh}
-                                className="flex-1 min-h-0 h-full"
+
+                {/* Mobile/Laptop Artifact Overlay */}
+                {showArtifactSplit && activeArtifact && (
+                    <div className="xl:hidden fixed inset-0 z-40 flex justify-end bg-black/30 backdrop-blur-xs">
+                        <div className="w-full max-w-2xl h-full bg-surface shadow-2xl">
+                            <AgentWorkspaceArtifactPane
+                                artifact={activeArtifact}
+                                notionConnected={notionConnected}
+                                onSaveToNotion={handleSaveArtifactToNotion}
+                                onClose={() => setActiveArtifact(null)}
                             />
                         </div>
-                        <div className="min-h-0 h-full overflow-y-auto overscroll-contain pr-0.5">
-                            {mainContent}
+                    </div>
+                )}
+
+                {/* Right Pane: Context Drawer (Option A) — Desktop docked */}
+                {showDesktopDrawer && (
+                    <div className="hidden xl:block w-[296px] shrink-0 h-full min-h-0">
+                        <AgentWorkspaceContextDrawer
+                            agentName={meta.shortName}
+                            accent={meta.accent}
+                            toolSlots={toolSlots}
+                            syncingId={syncingId}
+                            onSyncConnection={onSyncIntegration ? handleSyncConnection : undefined}
+                            onConnectTool={(pid) => void handleConnectTool(pid)}
+                            connectingProviderId={connectingProviderId}
+                            portfolio={portfolio}
+                            onOpenUpload={openUploadModal}
+                            triggers={agentTriggers}
+                            threads={threads}
+                            activeThreadId={activeThreadId}
+                            onSelectThread={(tid) => {
+                                setActiveThreadId(tid);
+                                setActiveArtifact(null);
+                                setTab("agent");
+                            }}
+                            onNewThread={handleNewThread}
+                            onDeleteThread={handleDeleteThread}
+                        />
+                    </div>
+                )}
+
+                {/* Mobile/Laptop Context Drawer Overlay */}
+                {showMobileDrawer && (
+                    <div
+                        className="xl:hidden fixed inset-0 z-40 flex justify-end bg-black/30 backdrop-blur-xs"
+                        onClick={() => setMobileDrawerOpen(false)}
+                    >
+                        <div
+                            className="w-[300px] max-w-[90vw] h-full bg-surface shadow-2xl flex flex-col"
+                            onClick={(e) => e.stopPropagation()}
+                        >
+                            <div className="shrink-0 flex items-center justify-between px-4 py-3 border-b border-border">
+                                <span className="text-xs font-semibold text-foreground">{meta.shortName} Context</span>
+                                <button
+                                    type="button"
+                                    onClick={() => setMobileDrawerOpen(false)}
+                                    aria-label="Close drawer"
+                                    className="rounded-lg p-1 text-foreground-muted hover:text-foreground hover:bg-surface-2"
+                                >
+                                    <X size={15} />
+                                </button>
+                            </div>
+                            <div className="flex-1 min-h-0">
+                                <AgentWorkspaceContextDrawer
+                                    agentName={meta.shortName}
+                                    accent={meta.accent}
+                                    toolSlots={toolSlots}
+                                    syncingId={syncingId}
+                                    onSyncConnection={onSyncIntegration ? handleSyncConnection : undefined}
+                                    onConnectTool={(pid) => void handleConnectTool(pid)}
+                                    connectingProviderId={connectingProviderId}
+                                    portfolio={portfolio}
+                                    onOpenUpload={(files) => {
+                                        setMobileDrawerOpen(false);
+                                        openUploadModal(files);
+                                    }}
+                                    triggers={agentTriggers}
+                                    threads={threads}
+                                    activeThreadId={activeThreadId}
+                                    onSelectThread={(tid) => {
+                                        setActiveThreadId(tid);
+                                        setActiveArtifact(null);
+                                        setTab("agent");
+                                        setMobileDrawerOpen(false);
+                                    }}
+                                    onNewThread={() => {
+                                        handleNewThread();
+                                        setMobileDrawerOpen(false);
+                                    }}
+                                    onDeleteThread={handleDeleteThread}
+                                />
+                            </div>
                         </div>
                     </div>
-                </div>
+                )}
             </div>
+
+            <AgentWorkspaceUploadModal
+                open={uploadOpen}
+                agentId={agentId}
+                agentName={meta.shortName}
+                accent={meta.accent}
+                initialFiles={uploadInitialFiles}
+                onClose={() => {
+                    setUploadOpen(false);
+                    setUploadInitialFiles(null);
+                }}
+                onUploaded={handleRefreshAll}
+            />
         </div>
     );
 }

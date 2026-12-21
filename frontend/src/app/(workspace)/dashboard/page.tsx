@@ -212,7 +212,7 @@ function DashboardContent() {
             const isSuperAdmin = role === "superAdmin";
 
             const [statsRes, docsRes, deptRes, activityRes, superAdminRes] = await Promise.all([
-                apiRequest(`/docs/stats?${statsParams}`).catch(() => null),
+                apiRequest(`/docs/documents/stats?${statsParams}`).catch(() => null),
                 apiRequest(`/docs/documents?${params}`).catch(() => null),
                 isAdminView ? apiRequest(`/docs/departments`).catch(() => null) : Promise.resolve(null),
                 apiRequest(`/docs/activity?${activityParams}`).catch(() => null),

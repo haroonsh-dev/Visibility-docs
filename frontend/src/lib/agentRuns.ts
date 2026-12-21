@@ -130,8 +130,12 @@ export type UndoActionItem = {
     createdAt: string;
 };
 
-export async function fetchUndoActions(status = "all"): Promise<UndoActionItem[]> {
+export async function fetchUndoActions(
+    status = "all",
+    agentId?: string
+): Promise<UndoActionItem[]> {
     const qs = new URLSearchParams({ limit: "40", status });
+    if (agentId) qs.set("agentId", agentId);
     const res = await apiRequest(`/docs/agent-runs/undo?${qs.toString()}`);
     return Array.isArray(res?.data?.actions) ? res.data.actions : [];
 }

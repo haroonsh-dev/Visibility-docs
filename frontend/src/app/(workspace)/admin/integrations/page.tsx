@@ -252,6 +252,22 @@ function IntegrationsContent() {
         });
     }, [loadConnections]);
 
+    useEffect(() => {
+        if (typeof window === "undefined") return;
+        const params = new URLSearchParams(window.location.search);
+        const connectId = params.get("connect");
+        if (!connectId) return;
+        const item = INTEGRATION_CATALOG.find((c) => c.id === connectId);
+        params.delete("connect");
+        const nextUrl = `${window.location.pathname}${params.toString() ? `?${params.toString()}` : ""}`;
+        window.history.replaceState({}, "", nextUrl);
+        if (item) {
+            queueMicrotask(() => {
+                openPanel(item, "setup");
+            });
+        }
+    }, []);
+
     const handleOAuthConnected = useCallback(
         async (payload: { connectionId?: string | null; message: string }) => {
             setError(null);
@@ -1593,6 +1609,17 @@ function IntegrationsContent() {
                                             onOAuthError={(msg) => setError(msg)}
                                             compact
                                         />
+
+                                        {activeItem.id === "google_ads" && (
+                                            <div className="rounded-2xl border border-emerald-500/25 bg-emerald-500/5 px-4 py-3 text-xs text-foreground-muted leading-relaxed">
+                                                <p className="font-semibold text-foreground mb-0.5">
+                                                    Read-only · Google Ads API v26
+                                                </p>
+                                                <p>
+                                                    Tier-1 analysis only (accounts, summary KPIs, campaigns, wasted search terms, daily trends). Visibility Docs cannot pause campaigns, delete ads, or change bids/budgets.
+                                                </p>
+                                            </div>
+                                        )}
 
                                         <div className="rounded-2xl border border-border bg-white p-4 space-y-4">
                                             {activeItem.fields

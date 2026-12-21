@@ -264,6 +264,9 @@ export const listUndoActions = async (req: Request, res: Response, next: NextFun
         if (req.query.status && req.query.status !== 'all') {
             filter.status = String(req.query.status);
         }
+        if (req.query.agentId) {
+            filter.agentId = String(req.query.agentId);
+        }
         const actions = await UndoAction.find(filter)
             .sort({ createdAt: -1 })
             .limit(limit)

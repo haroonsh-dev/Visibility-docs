@@ -15,6 +15,9 @@ export default function WorkspaceChatMarkdown({ content, className }: Props) {
             <ReactMarkdown
                 remarkPlugins={[remarkGfm]}
                 components={{
+                    h1: ({ children }) => <h1 className="text-[16px] font-semibold tracking-tight text-foreground mt-4 mb-2 first:mt-0">{children}</h1>,
+                    h2: ({ children }) => <h2 className="text-[14.5px] font-semibold tracking-tight text-foreground mt-4 mb-1.5 first:mt-0">{children}</h2>,
+                    h3: ({ children }) => <h3 className="text-[13.5px] font-semibold text-foreground mt-3 mb-1 first:mt-0">{children}</h3>,
                     p: ({ children }) => <p className="mb-2 last:mb-0 leading-relaxed">{children}</p>,
                     strong: ({ children }) => <strong className="font-semibold text-inherit">{children}</strong>,
                     ul: ({ children }) => <ul className="list-disc pl-4 my-2 space-y-1">{children}</ul>,

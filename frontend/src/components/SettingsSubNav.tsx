@@ -9,8 +9,6 @@ import {
     Building2,
     CreditCard,
     Mail,
-    Plug,
-    Server,
     ShieldCheck,
     Sparkles,
     UserCog,
@@ -19,7 +17,7 @@ import {
 import type { PageAccessKey } from "@/lib/permissions";
 import { cn } from "@/lib/utils";
 
-export type SettingsGroupKey = "ai" | "connections" | "organization";
+export type SettingsGroupKey = "ai" | "organization";
 
 export type SettingsTab = {
     href: string;
@@ -33,7 +31,6 @@ export type SettingsTab = {
 
 const GROUP_LABELS: Array<{ key: SettingsGroupKey; label: string }> = [
     { key: "ai", label: "AI & Safety" },
-    { key: "connections", label: "Connections" },
     { key: "organization", label: "Organization" },
 ];
 
@@ -63,23 +60,6 @@ export const SETTINGS_TABS: SettingsTab[] = [
         roles: ["admin", "superAdmin", "team"],
         allow: ({ role, canAccessPage }) =>
             role === "admin" || role === "superAdmin" || canAccessPage("settings"),
-    },
-    {
-        href: "/admin/integrations",
-        label: "Integrations",
-        group: "connections",
-        icon: Plug,
-        roles: ["admin", "team"],
-        matchExact: true,
-        allow: ({ role, canAccessPage }) => role === "admin" || canAccessPage("integrations"),
-    },
-    {
-        href: "/admin/integrations/mcp",
-        label: "MCP Servers",
-        group: "connections",
-        icon: Server,
-        roles: ["admin", "team"],
-        allow: ({ role, canAccessPage }) => role === "admin" || canAccessPage("integrations"),
     },
     {
         href: "/admin/departments",
@@ -132,7 +112,6 @@ export const SETTINGS_TABS: SettingsTab[] = [
 const SETTINGS_ROUTE_PREFIXES = [
     "/admin/settings",
     "/admin/governance",
-    "/admin/integrations",
     "/admin/departments",
     "/admin/admins",
     "/admin/plans",

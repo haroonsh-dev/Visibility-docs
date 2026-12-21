@@ -11,7 +11,8 @@ import { usePermissions } from "@/context/PermissionsContext";
 import { clearAuthState, getStoredUser } from "@/lib/authSession";
 import { apiRequest } from "@/lib/apiClient";
 import SiteLogo from "@/assets/Logo/visibility docs light bg.png";
-import { agentWorkspacePath } from "@/lib/agentWorkspace";
+import { AGENT_WORKSPACE_META, agentWorkspacePath } from "@/lib/agentWorkspace";
+import { isAnalyticsAgentId } from "@/lib/documentAgents";
 import { usePlanAgents } from "@/hooks/usePlanAgents";
 import { fetchPendingApprovalCount } from "@/lib/agentRuns";
 import { cn } from "@/lib/utils";
@@ -45,8 +46,18 @@ export function SidebarContent({ open = false, onClose }: SidebarProps) {
     const role = permRole || user?.role || "team";
 
     const [deptOpen, setDeptOpen] = React.useState(true);
+    const [workspacesToggle, setWorkspacesToggle] = React.useState<boolean | null>(null);
+    const [integrationsToggle, setIntegrationsToggle] = React.useState<boolean | null>(null);
     const [departments, setDepartments] = React.useState<DeptNav[]>([]);
     const [pendingApprovals, setPendingApprovals] = React.useState(0);
+    const inAgentsRoute = Boolean(
+        pathname === "/agents" || pathname?.startsWith("/agents/") || pathname?.startsWith("/chat")
+    );
+    const inIntegrationsRoute = Boolean(
+        pathname === "/admin/integrations" || pathname?.startsWith("/admin/integrations/")
+    );
+    const workspacesOpen = workspacesToggle ?? inAgentsRoute;
+    const integrationsOpen = integrationsToggle ?? inIntegrationsRoute;
 
     useEffect(() => {
         if (!mounted || !ready) return;
@@ -125,6 +136,12 @@ export function SidebarContent({ open = false, onClose }: SidebarProps) {
             label: "Automations",
             roles: ["superAdmin", "admin", "team"],
             allow: () => role === "admin" || role === "superAdmin" || canAccessPage("settings"),
+        },
+        {
+            href: "/admin/integrations",
+            label: "Integrations",
+            roles: ["admin", "team"],
+            allow: () => role === "admin" || canAccessPage("integrations"),
         },
     ];
 
@@ -220,7 +237,18 @@ export function SidebarContent({ open = false, onClose }: SidebarProps) {
                             pathname?.startsWith(`${href}/`) ||
                             (href === "/agents" && (pathname?.startsWith("/agents/") || pathname?.startsWith("/chat")));
                         const showDeptDropdown = href === "/documents" && canSeeDepts && departments.length > 0;
-                        const isItemActive = active && !pathname?.startsWith("/departments/");
+                        const workspaceAgentItems =
+                            href === "/agents"
+                                ? agentOptions.filter((a) => isAnalyticsAgentId(a.value))
+                                : [];
+                        const showWorkspacesDropdown = href === "/agents" && workspaceAgentItems.length > 0;
+                        const showIntegrationsDropdown = href === "/admin/integrations";
+                        const isItemActive =
+                            href === "/agents"
+                                ? pathname === "/agents"
+                                : href === "/admin/integrations"
+                                  ? pathname === "/admin/integrations"
+                                  : active && !pathname?.startsWith("/departments/");
 
                         return (
                             <div key={href}>
@@ -240,7 +268,10 @@ export function SidebarContent({ open = false, onClose }: SidebarProps) {
                                             "flex-1 flex items-center gap-2.5 rounded-lg px-3 py-2 text-[13px] font-medium transition-colors min-h-9",
                                             isItemActive
                                                 ? "bg-sky-600/12 text-sky-700 dark:text-sky-300 font-semibold"
-                                                : "text-foreground-muted hover:text-foreground hover:bg-surface-2"
+                                                : (href === "/agents" && inAgentsRoute) ||
+                                                    (href === "/admin/integrations" && inIntegrationsRoute)
+                                                  ? "text-foreground font-semibold hover:bg-surface-2"
+                                                  : "text-foreground-muted hover:text-foreground hover:bg-surface-2"
                                         )}
                                     >
                                         <span className="truncate">{label}</span>
@@ -257,7 +288,71 @@ export function SidebarContent({ open = false, onClose }: SidebarProps) {
                                             <ChevronDown size={14} className={cn("transition-transform", deptOpen ? "rotate-180" : "")} />
                                         </button>
                                     )}
+                                    {showWorkspacesDropdown && (
+                                        <button type="button" onClick={() => setWorkspacesToggle(!workspacesOpen)}
+                                            className="p-1.5 rounded-lg min-h-8 min-w-8 flex items-center justify-center text-foreground-muted hover:text-foreground hover:bg-surface-2 transition-colors"
+                                            aria-label="Toggle AI workspaces"
+                                            aria-expanded={workspacesOpen}>
+                                            <ChevronDown size={14} className={cn("transition-transform", workspacesOpen ? "rotate-180" : "")} />
+                                        </button>
+                                    )}
+                                    {showIntegrationsDropdown && (
+                                        <button type="button" onClick={() => setIntegrationsToggle(!integrationsOpen)}
+                                            className="p-1.5 rounded-lg min-h-8 min-w-8 flex items-center justify-center text-foreground-muted hover:text-foreground hover:bg-surface-2 transition-colors"
+                                            aria-label="Toggle integrations"
+                                            aria-expanded={integrationsOpen}>
+                                            <ChevronDown size={14} className={cn("transition-transform", integrationsOpen ? "rotate-180" : "")} />
+                                        </button>
+                                    )}
                                 </div>
+                                {showIntegrationsDropdown && integrationsOpen && (
+                                    <div className="ml-4 pl-3 border-l border-border/80 space-y-0.5 mb-1 mt-0.5">
+                                        <Link
+                                            href="/admin/integrations/mcp"
+                                            prefetch
+                                            onClick={() => onClose?.()}
+                                            className={cn(
+                                                "flex items-center gap-2 px-2.5 py-1.5 rounded-md text-[12px] font-medium transition-colors",
+                                                pathname === "/admin/integrations/mcp" ||
+                                                    pathname?.startsWith("/admin/integrations/mcp/")
+                                                    ? "bg-sky-600/10 text-sky-700 dark:text-sky-300 font-semibold"
+                                                    : "text-foreground-muted hover:text-foreground hover:bg-surface-2"
+                                            )}
+                                        >
+                                            <span className="truncate">MCP Servers</span>
+                                        </Link>
+                                    </div>
+                                )}
+                                {showWorkspacesDropdown && workspacesOpen && (
+                                    <div className="ml-4 pl-3 border-l border-border/80 space-y-0.5 mb-1 mt-0.5">
+                                        {workspaceAgentItems.map((agent) => {
+                                            const meta = AGENT_WORKSPACE_META[agent.value as keyof typeof AGENT_WORKSPACE_META];
+                                            if (!meta) return null;
+                                            const aHref = agentWorkspacePath(agent.value);
+                                            const aActive = pathname === aHref || pathname?.startsWith(`${aHref}/`);
+                                            return (
+                                                <Link
+                                                    key={agent.value}
+                                                    href={aHref}
+                                                    prefetch
+                                                    onClick={() => onClose?.()}
+                                                    className={cn(
+                                                        "flex items-center gap-2 px-2.5 py-1.5 rounded-md text-[12px] font-medium transition-colors",
+                                                        aActive
+                                                            ? "bg-sky-600/10 text-sky-700 dark:text-sky-300 font-semibold"
+                                                            : "text-foreground-muted hover:text-foreground hover:bg-surface-2"
+                                                    )}
+                                                >
+                                                    <span
+                                                        className="h-1.5 w-1.5 rounded-full shrink-0"
+                                                        style={{ backgroundColor: aActive ? meta.accent : `${meta.accent}99` }}
+                                                    />
+                                                    <span className="truncate">{meta.shortName}</span>
+                                                </Link>
+                                            );
+                                        })}
+                                    </div>
+                                )}
                                 {showDeptDropdown && deptOpen && (
                                     <div className="ml-4 pl-3 border-l border-border/80 space-y-0.5 mb-1 mt-0.5">
                                         {departments.map((d) => {
