@@ -3,7 +3,7 @@
 #
 # Recommended plan budget on $50 credit:
 #   - ai-backend:  standard (2 GB RAM, ~$25/mo)  -- needed for PyTorch + bge-large + OCR
-#   - api-gateway: free ($0/mo, sleeps when idle) -- switch to starter ($7/mo) for always-on
+#   - api-gateway: starter ($7/mo, always-on) recommended in production so cron triggers & email polling do not sleep
 #   - frontend:    free ($0/mo, sleeps when idle) -- switch to starter ($7/mo) for always-on
 #   - Database:    MongoDB Atlas M0 (free tier)   -- set MONGO_URI in Render dashboard
 
@@ -65,6 +65,10 @@ services:
         generateValue: true
       - key: JWT_REFRESH_SECRET
         generateValue: true
+      - key: APPROVAL_TOKEN_SECRET
+        generateValue: true
+      - key: MCP_ENCRYPTION_KEY
+        generateValue: true
       - key: JWT_EXPIRE
         value: 30d
       - key: JWT_REFRESH_EXPIRE
@@ -84,7 +88,25 @@ services:
         sync: false
       - key: FRONTEND_URL
         sync: false
+      - key: FRONTEND_PUBLIC_URL
+        sync: false
       - key: PUBLIC_API_URL
+        sync: false
+      - key: API_PUBLIC_URL
+        sync: false
+      - key: EMAIL_HOST
+        sync: false
+      - key: EMAIL_PORT
+        sync: false
+      - key: EMAIL_USERNAME
+        sync: false
+      - key: EMAIL_PASSWORD
+        sync: false
+      - key: EMAIL_FROM
+        sync: false
+      - key: SLACK_SIGNING_SECRET
+        sync: false
+      - key: NANGO_SECRET_KEY
         sync: false
 
   - type: web
