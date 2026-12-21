@@ -35,6 +35,7 @@ import {
     type GuardrailEventItem,
     type GuardrailPolicy,
     type GuardrailUsageToday,
+    type MonthlyActionCredits,
     type PromptInjectionMode,
     type SimulationResult,
 } from "@/lib/governance";
@@ -76,6 +77,15 @@ const DEFAULT_POLICY: GuardrailPolicy = {
     redactOutputs: true,
     dailyActionLimit: 100,
     dailySpendCapUsd: 25,
+    monthlyActionCredits: 0,
+};
+
+const DEFAULT_MONTHLY_CREDITS: MonthlyActionCredits = {
+    monthKey: "",
+    usedCredits: 0,
+    monthlyLimit: 0,
+    remainingCredits: null,
+    estimatedMonthlySpendUsd: 0,
 };
 
 const DEFAULT_USAGE: GuardrailUsageToday = {
@@ -192,6 +202,7 @@ export default function GovernancePage() {
     const [rules, setRules] = useState<AutonomyRule[]>([]);
     const [presets, setPresets] = useState<AutonomyRulePreset[]>([]);
     const [usage, setUsage] = useState<GuardrailUsageToday>(DEFAULT_USAGE);
+    const [monthlyCredits, setMonthlyCredits] = useState<MonthlyActionCredits>(DEFAULT_MONTHLY_CREDITS);
     const [events, setEvents] = useState<GuardrailEventItem[]>([]);
 
     const [loading, setLoading] = useState(true);
@@ -217,6 +228,7 @@ export default function GovernancePage() {
         setRules(data.rules || []);
         setPresets(data.presets || []);
         setUsage(data.usageToday || DEFAULT_USAGE);
+        setMonthlyCredits(data.monthlyCredits || DEFAULT_MONTHLY_CREDITS);
         setEvents(data.recentEvents || []);
     }, []);
 
@@ -230,6 +242,7 @@ export default function GovernancePage() {
                     setRules(data.rules || []);
                     setPresets(data.presets || []);
                     setUsage(data.usageToday || DEFAULT_USAGE);
+                    setMonthlyCredits(data.monthlyCredits || DEFAULT_MONTHLY_CREDITS);
                     setEvents(data.recentEvents || []);
                 }
             } catch (err: unknown) {
@@ -498,6 +511,47 @@ export default function GovernancePage() {
                         {usage.blockedCount} blocked · {usage.escalatedCount} escalated · {usage.redactedCount} redacted
                     </p>
                 </div>
+                <div className="rounded-xl border border-slate-200 bg-white p-4 sm:col-span-2 lg:col-span-4">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div>
+                            <p className="text-xs font-medium text-slate-500">
+                                Monthly Action Credits {monthlyCredits.monthKey ? `(${monthlyCredits.monthKey} UTC)` : ""}
+                            </p>
+                            <p className="mt-1 text-xl font-bold text-slate-900 tabular-nums">
+                                {monthlyCredits.usedCredits}
+                                <span className="text-sm font-medium text-slate-500">
+                                    {" "}
+                                    / {monthlyCredits.monthlyLimit > 0 ? monthlyCredits.monthlyLimit : "∞ Unlimited"}
+                                </span>
+                            </p>
+                        </div>
+                        <p className="text-xs text-slate-500 tabular-nums">
+                            {monthlyCredits.remainingCredits !== null
+                                ? `${monthlyCredits.remainingCredits} credits remaining`
+                                : "No monthly cap set"}{" "}
+                            · Est. ${monthlyCredits.estimatedMonthlySpendUsd.toFixed(2)} month spend
+                        </p>
+                    </div>
+                    {monthlyCredits.monthlyLimit > 0 && (
+                        <div className="mt-2.5 h-2 w-full rounded-full bg-slate-100 overflow-hidden">
+                            <div
+                                className={`h-full rounded-full transition-all ${
+                                    monthlyCredits.usedCredits / monthlyCredits.monthlyLimit >= 0.9
+                                        ? "bg-rose-600"
+                                        : monthlyCredits.usedCredits / monthlyCredits.monthlyLimit >= 0.7
+                                          ? "bg-amber-500"
+                                          : "bg-sky-600"
+                                }`}
+                                style={{
+                                    width: `${Math.min(
+                                        100,
+                                        Math.round((monthlyCredits.usedCredits / monthlyCredits.monthlyLimit) * 100)
+                                    )}%`,
+                                }}
+                            />
+                        </div>
+                    )}
+                </div>
             </div>
 
             {loading ? (
@@ -529,7 +583,7 @@ export default function GovernancePage() {
                             </button>
                         </div>
 
-                        <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
+                        <div className="grid grid-cols-1 md:grid-cols-5 gap-4">
                             <label className="space-y-1 text-xs">
                                 <span className="font-medium text-slate-700">Prompt-Injection Defense</span>
                                 <select
@@ -572,6 +626,23 @@ export default function GovernancePage() {
                                     value={policy.dailySpendCapUsd}
                                     onChange={(e) =>
                                         setPolicy((p) => ({ ...p, dailySpendCapUsd: Number(e.target.value) || 0 }))
+                                    }
+                                    className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 tabular-nums"
+                                />
+                            </label>
+
+                            <label className="space-y-1 text-xs">
+                                <span className="font-medium text-slate-700">Monthly Credits (0 = off)</span>
+                                <input
+                                    type="number"
+                                    min={0}
+                                    max={1000000}
+                                    value={policy.monthlyActionCredits}
+                                    onChange={(e) =>
+                                        setPolicy((p) => ({
+                                            ...p,
+                                            monthlyActionCredits: Number(e.target.value) || 0,
+                                        }))
                                     }
                                     className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 tabular-nums"
                                 />

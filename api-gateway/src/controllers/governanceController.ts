@@ -9,6 +9,7 @@ import AgentGuardrailPolicy, { type PromptInjectionMode } from '../models/AgentG
 import { GuardrailEvent } from '../models/GuardrailEvent';
 import { recordActivityFromReq } from '../services/activityLog';
 import {
+    getMonthlyActionCreditUsage,
     getOrCreateGuardrailPolicy,
     getTodayUsage,
     runBeforeToolHooks,
@@ -90,10 +91,11 @@ function sanitizeConditions(raw: unknown): IAutonomyRuleConditions {
 export const getGovernanceOverview = async (req: Request, res: Response, next: NextFunction) => {
     try {
         const organizationId = getOrgId(req);
-        const [policy, rules, usageToday, recentEvents] = await Promise.all([
+        const [policy, rules, usageToday, monthlyCredits, recentEvents] = await Promise.all([
             getOrCreateGuardrailPolicy(organizationId),
             AutonomyRule.find({ organizationId }).sort({ priority: 1, createdAt: 1 }).lean(),
             getTodayUsage(organizationId),
+            getMonthlyActionCreditUsage(organizationId),
             GuardrailEvent.find({ organizationId }).sort({ createdAt: -1 }).limit(30).lean(),
         ]);
 
@@ -104,7 +106,29 @@ export const getGovernanceOverview = async (req: Request, res: Response, next: N
                 rules,
                 presets: STARTER_AUTONOMY_RULE_PRESETS,
                 usageToday,
+                monthlyCredits,
                 recentEvents,
+            },
+        });
+    } catch (err) {
+        next(err);
+    }
+};
+
+export const getActionCredits = async (req: Request, res: Response, next: NextFunction) => {
+    try {
+        const organizationId = getOrgId(req);
+        const [usageToday, monthlyCredits, policy] = await Promise.all([
+            getTodayUsage(organizationId),
+            getMonthlyActionCreditUsage(organizationId),
+            getOrCreateGuardrailPolicy(organizationId),
+        ]);
+        res.json({
+            success: true,
+            data: {
+                ...monthlyCredits,
+                dailyUsed: usageToday.mutatingActions,
+                dailyLimit: policy.dailyActionLimit,
             },
         });
     } catch (err) {
@@ -157,6 +181,17 @@ export const updateGuardrailPolicy = async (req: Request, res: Response, next: N
             });
         }
 
+        const rawMonthlyCredits =
+            req.body?.monthlyActionCredits !== undefined
+                ? Number(req.body.monthlyActionCredits)
+                : current.monthlyActionCredits;
+        if (!Number.isFinite(rawMonthlyCredits) || rawMonthlyCredits < 0 || rawMonthlyCredits > 1000000) {
+            return res.status(400).json({
+                success: false,
+                message: 'monthlyActionCredits must be between 0 and 1000000.',
+            });
+        }
+
         const updated = await AgentGuardrailPolicy.findOneAndUpdate(
             { organizationId },
             {
@@ -165,6 +200,7 @@ export const updateGuardrailPolicy = async (req: Request, res: Response, next: N
                     redactOutputs,
                     dailyActionLimit: Math.round(rawActionLimit),
                     dailySpendCapUsd: Number(rawSpendCap.toFixed(2)),
+                    monthlyActionCredits: Math.round(rawMonthlyCredits),
                     updatedBy: req.user.userId,
                 },
             },
@@ -182,6 +218,7 @@ export const updateGuardrailPolicy = async (req: Request, res: Response, next: N
                 redactOutputs,
                 dailyActionLimit: Math.round(rawActionLimit),
                 dailySpendCapUsd: Number(rawSpendCap.toFixed(2)),
+                monthlyActionCredits: Math.round(rawMonthlyCredits),
             },
         });
 

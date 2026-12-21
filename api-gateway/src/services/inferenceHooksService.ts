@@ -35,6 +35,7 @@ export type GuardrailPolicySnapshot = {
     redactOutputs: boolean;
     dailyActionLimit: number;
     dailySpendCapUsd: number;
+    monthlyActionCredits: number;
 };
 
 export const DEFAULT_GUARDRAIL_POLICY: GuardrailPolicySnapshot = {
@@ -42,6 +43,7 @@ export const DEFAULT_GUARDRAIL_POLICY: GuardrailPolicySnapshot = {
     redactOutputs: true,
     dailyActionLimit: 100,
     dailySpendCapUsd: 25,
+    monthlyActionCredits: 0,
 };
 
 export type AutonomyRuleLike = {
@@ -544,6 +546,7 @@ export async function getOrCreateGuardrailPolicy(
         redactOutputs: doc.redactOutputs !== false,
         dailyActionLimit: Number(doc.dailyActionLimit ?? 100),
         dailySpendCapUsd: Number(doc.dailySpendCapUsd ?? 25),
+        monthlyActionCredits: Number(doc.monthlyActionCredits ?? 0),
     };
 }
 
@@ -588,6 +591,44 @@ export async function getTodayUsage(organizationId: string) {
         blockedCount: Number(row?.blockedCount ?? 0),
         escalatedCount: Number(row?.escalatedCount ?? 0),
         redactedCount: Number(row?.redactedCount ?? 0),
+    };
+}
+
+export function getUtcMonthKey(date = new Date()): string {
+    return date.toISOString().slice(0, 7);
+}
+
+export async function getMonthlyActionCreditUsage(organizationId: string, now = new Date()) {
+    const monthKey = getUtcMonthKey(now);
+    const policy = await getOrCreateGuardrailPolicy(organizationId);
+    if (!isDbConnected() || !organizationId) {
+        return {
+            monthKey,
+            usedCredits: 0,
+            monthlyLimit: policy.monthlyActionCredits,
+            remainingCredits: policy.monthlyActionCredits > 0 ? policy.monthlyActionCredits : null,
+            estimatedMonthlySpendUsd: 0,
+        };
+    }
+    const rows = await AgentGuardrailUsage.find({
+        organizationId,
+        dayKey: { $regex: `^${monthKey}-` },
+    })
+        .select('mutatingActions estimatedCostUsd')
+        .lean();
+    let usedCredits = 0;
+    let estimatedMonthlySpendUsd = 0;
+    for (const r of rows) {
+        usedCredits += Number(r.mutatingActions ?? 0);
+        estimatedMonthlySpendUsd += Number(r.estimatedCostUsd ?? 0);
+    }
+    const monthlyLimit = policy.monthlyActionCredits;
+    return {
+        monthKey,
+        usedCredits,
+        monthlyLimit,
+        remainingCredits: monthlyLimit > 0 ? Math.max(0, monthlyLimit - usedCredits) : null,
+        estimatedMonthlySpendUsd: Number(estimatedMonthlySpendUsd.toFixed(4)),
     };
 }
 
@@ -774,6 +815,32 @@ export async function runBeforeToolHooks(params: {
                 outcome: 'block',
                 capExceeded: true,
                 reason: `Daily mutating action cap reached (${usage.mutatingActions}/${policy.dailyActionLimit}). Raise the limit in Guardrails settings to continue.`,
+                injection,
+            };
+        }
+    }
+
+    // 2b. Monthly action-credit plan cap (reads remain free & allowed)
+    if (params.riskTier !== 'read' && policy.monthlyActionCredits > 0) {
+        const monthly = await getMonthlyActionCreditUsage(params.organizationId);
+        if (monthly.usedCredits >= policy.monthlyActionCredits) {
+            if (!params.dryRun) {
+                await recordGuardrailEvent({
+                    organizationId: params.organizationId,
+                    runId: params.runId,
+                    agentId: params.agentId,
+                    toolName: params.toolName,
+                    hookStage: 'daily_cap',
+                    severity: 'critical',
+                    actionTaken: 'blocked',
+                    reason: `Monthly action-credit limit reached (${monthly.usedCredits}/${policy.monthlyActionCredits}).`,
+                });
+                await incrementDailyUsage(params.organizationId, { blockedCount: 1 });
+            }
+            return {
+                outcome: 'block',
+                capExceeded: true,
+                reason: `Monthly action-credit limit reached (${monthly.usedCredits}/${policy.monthlyActionCredits} for ${monthly.monthKey}). Upgrade your plan or raise the cap in Guardrails settings.`,
                 injection,
             };
         }

@@ -9,9 +9,12 @@ import {
     Sparkles, ChevronLeft, ChevronRight, FileText,
     Plus, Trash2, Pencil, Check, X, MessageSquare, MessageCircle, Copy, Upload, Loader2,
     ThumbsUp, ThumbsDown, Search, Download, RotateCcw, PanelLeft, PanelLeftClose, MoreHorizontal,
-    BarChart3,
+    BarChart3, Zap,
 } from "lucide-react";
 import ChatComposer from "@/components/ChatComposer";
+import AgentApprovalCard from "@/components/AgentApprovalCard";
+import AgentStepTrace from "@/components/AgentStepTrace";
+import type { AgentStepTraceItem, PendingApprovalItem } from "@/lib/agentRuns";
 import ChatScopePanel, {
     type ChatScope,
     type DocStatusFilter,
@@ -65,6 +68,9 @@ type ChatMessage = {
         phase3Agent?: string;
     }>;
     visuals?: ChatVisualSpec[];
+    runId?: string;
+    steps?: AgentStepTraceItem[];
+    pendingApprovals?: PendingApprovalItem[];
 };
 
 type LibraryDoc = ScopeLibraryDoc;
@@ -443,6 +449,7 @@ function ChatContent() {
     const [uploadingTxtId, setUploadingTxtId] = useState<string | null>(null);
     const [modelOptions, setModelOptions] = useState<ChatModelOption[]>([]);
     const [selectedModelKey, setSelectedModelKey] = useState("");
+    const [actionMode, setActionMode] = useState(false);
     const bottomRef = useRef<HTMLDivElement>(null);
     const msgsContainerRef = useRef<HTMLDivElement>(null);
     const abortRef = useRef<AbortController | null>(null);
@@ -1285,6 +1292,49 @@ function ChatContent() {
                 // the response we're about to receive.
                 chatAnalyticsLockRef.current = true;
                 setAnalyticsLoading(true);
+            }
+
+            if (actionMode) {
+                const runRes = await apiRequest<{
+                    success: boolean;
+                    data: {
+                        runId: string;
+                        status: string;
+                        reply: string;
+                        provider?: string | null;
+                        model?: string | null;
+                        citations?: ChatMessage["citations"];
+                        steps?: AgentStepTraceItem[];
+                        pendingApprovals?: PendingApprovalItem[];
+                    };
+                }>("/docs/agent-runs", {
+                    method: "POST",
+                    body: JSON.stringify({
+                        agentId: effectiveAgent || "other_agent",
+                        message: trimmed,
+                        sessionId,
+                        documentIds:
+                            Array.isArray(body.documentIds) && body.documentIds.length
+                                ? body.documentIds
+                                : undefined,
+                        provider: body.provider || undefined,
+                        model: body.model || undefined,
+                    }),
+                    signal: controller.signal,
+                });
+                const run = runRes.data;
+                setFocusedExcerpt("");
+                patchAssistant(assistantId, {
+                    content: run.reply || "Completed.",
+                    aiProvider: run.provider || undefined,
+                    aiModel: run.model || undefined,
+                    citations: run.citations || [],
+                    runId: run.runId,
+                    steps: run.steps || [],
+                    pendingApprovals: run.pendingApprovals || [],
+                    agentId: effectiveAgent || "other_agent",
+                });
+                return;
             }
 
             const data = await apiRequest("/docs/chat", {
@@ -2441,6 +2491,44 @@ function ChatContent() {
                                                         <Sparkles size={10} /> Powered by {msg.aiProvider.toUpperCase()}{msg.aiModel ? ` (${msg.aiModel})` : ""}
                                                     </div>
                                                 )}
+                                                {msg.steps && msg.steps.length > 0 && (
+                                                    <div className="mt-3">
+                                                        <AgentStepTrace steps={msg.steps} runId={msg.runId} />
+                                                    </div>
+                                                )}
+                                                {msg.pendingApprovals && msg.pendingApprovals.length > 0 && (
+                                                    <div className="mt-3 space-y-2">
+                                                        {msg.pendingApprovals.map((approval) => (
+                                                            <AgentApprovalCard
+                                                                key={approval.approvalId}
+                                                                approval={approval}
+                                                                compact
+                                                                onResolved={(outcome) => {
+                                                                    setMessages((prev) =>
+                                                                        prev.map((m) =>
+                                                                            m.id !== msg.id
+                                                                                ? m
+                                                                                : {
+                                                                                      ...m,
+                                                                                      pendingApprovals: [
+                                                                                          ...(m.pendingApprovals || []).filter(
+                                                                                              (a) =>
+                                                                                                  a.approvalId !==
+                                                                                                  outcome.approval.approvalId
+                                                                                          ),
+                                                                                          ...(outcome.nextApprovals || []),
+                                                                                      ],
+                                                                                      content: outcome.resumedReply
+                                                                                          ? `${m.content}\n\n---\n${outcome.resumedReply}`
+                                                                                          : m.content,
+                                                                                  }
+                                                                        )
+                                                                    );
+                                                                }}
+                                                            />
+                                                        ))}
+                                                    </div>
+                                                )}
                                                 {msg.citations && msg.citations.length > 0 && (
                                                     <div className={`mt-5 pt-4 border-t ${isDark ? "border-white/10" : "border-slate-200"}`}>
                                                         <p className={`text-[10px] font-semibold uppercase tracking-[0.14em] mb-2.5 ${isDark ? "text-slate-400" : "text-slate-500"}`}>
@@ -2773,6 +2861,20 @@ function ChatContent() {
                                 Searching: {scopeLabel}
                             </button>
                             <div className="flex flex-wrap items-center gap-2 sm:gap-3">
+                                <button
+                                    type="button"
+                                    onClick={() => setActionMode((v) => !v)}
+                                    aria-pressed={actionMode}
+                                    title="Switch between Read Q&A and Action Mode (tools + approval gates)"
+                                    className={`inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-[11px] font-semibold transition-colors cursor-pointer ${
+                                        actionMode
+                                            ? "border-amber-500/50 bg-amber-500/15 text-amber-800 dark:text-amber-300"
+                                            : `border-border bg-surface ${colors.textMuted} hover:border-sky-600/40 hover:text-foreground`
+                                    }`}
+                                >
+                                    <Zap size={11} />
+                                    {actionMode ? "Action Mode" : "Read Mode"}
+                                </button>
                                 <label className={`inline-flex items-center gap-1.5 text-[11px] ${colors.textMuted}`}>
                                     <Sparkles size={11} className="text-accent shrink-0" />
                                     <span className="hidden sm:inline">Model:</span>

@@ -9,6 +9,17 @@ export type GuardrailPolicy = {
     redactOutputs: boolean;
     dailyActionLimit: number;
     dailySpendCapUsd: number;
+    monthlyActionCredits: number;
+};
+
+export type MonthlyActionCredits = {
+    monthKey: string;
+    usedCredits: number;
+    monthlyLimit: number;
+    remainingCredits: number | null;
+    estimatedMonthlySpendUsd: number;
+    dailyUsed?: number;
+    dailyLimit?: number;
 };
 
 export type AutonomyRuleConditions = {
@@ -80,6 +91,7 @@ export type GovernanceOverview = {
     rules: AutonomyRule[];
     presets: AutonomyRulePreset[];
     usageToday: GuardrailUsageToday;
+    monthlyCredits?: MonthlyActionCredits;
     recentEvents: GuardrailEventItem[];
 };
 
@@ -122,6 +134,11 @@ export const GOVERNANCE_ROLES: Array<{ value: AutonomyRequiredRole; label: strin
 
 export async function fetchGovernanceOverview(): Promise<GovernanceOverview> {
     const res = await apiRequest("/docs/governance");
+    return res?.data;
+}
+
+export async function fetchActionCredits(): Promise<MonthlyActionCredits> {
+    const res = await apiRequest("/docs/governance/credits");
     return res?.data;
 }
 
