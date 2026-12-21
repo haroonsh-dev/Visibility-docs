@@ -6,6 +6,7 @@ import Link from "next/link";
 import { useRouter, usePathname } from "next/navigation";
 import { Menu } from "lucide-react";
 import Sidebar from "./Sidebar";
+import SettingsSubNav, { isSettingsRoute } from "./SettingsSubNav";
 import { ToastProvider } from "./Toast";
 import { ColorProvider } from "@/context/ColorContext";
 import { PermissionsProvider, usePermissions } from "@/context/PermissionsContext";
@@ -133,9 +134,21 @@ function Shell({ children }: { children: React.ReactNode }) {
         setNavOpen(false);
     }, [pathname]);
 
+    const inSettings = ready && isSettingsRoute(pathname);
+
     return (
         <div className="h-screen flex overflow-hidden app-shell text-foreground relative">
-            <Sidebar open={navOpen} onClose={closeNav} />
+            {inSettings ? (
+                <SettingsSubNav
+                    role={role || "team"}
+                    canAccessPage={canAccessPage}
+                    open={navOpen}
+                    onClose={closeNav}
+                    backHref="/dashboard"
+                />
+            ) : (
+                <Sidebar open={navOpen} onClose={closeNav} />
+            )}
             <div className="flex-1 min-w-0 min-h-0 flex flex-col relative z-1">
                 <header className="lg:hidden shrink-0 flex items-center gap-2.5 px-3 sm:px-4 py-2 border-b border-border bg-linear-to-r from-white/90 via-[rgba(56,182,255,0.08)] to-[rgba(63,116,255,0.042)] backdrop-blur-md">
                     <button
