@@ -1054,6 +1054,22 @@ export async function approveAndResumeRun(params: {
     const startedAt = new Date();
     let executionResult: Record<string, unknown>;
     try {
+        let beforeSnapshot: Record<string, unknown> | undefined;
+        if (tool.name === 'workflow.approve' && finalArgs.documentId && isDbConnected()) {
+            const existingDoc = await DocumentModel.findOne({
+                documentId: String(finalArgs.documentId),
+                organizationId: existing.organizationId,
+            })
+                .select('status metadata.workflowExecution')
+                .lean();
+            if (existingDoc) {
+                beforeSnapshot = {
+                    status: existingDoc.status,
+                    workflowExecution:
+                        (existingDoc.metadata as Record<string, unknown> | undefined)?.workflowExecution ?? null,
+                };
+            }
+        }
         const wrapped = await withIdempotency(
             {
                 organizationId: existing.organizationId,
@@ -1077,6 +1093,19 @@ export async function approveAndResumeRun(params: {
             outputSummary: String(rawOut?.summary || ''),
             countAsMutatingAction: tool.riskTier !== 'read',
         });
+        if (!wrapped.replayed && isReversibleTool(tool.name) && isDbConnected()) {
+            await recordUndoSnapshot({
+                organizationId: existing.organizationId,
+                runId: existing.runId,
+                agentId: existing.agentId,
+                toolName: tool.name,
+                executedByUserId: params.user.userId,
+                args: finalArgs,
+                outputData: afterHook.data,
+                outputSummary: afterHook.summary,
+                beforeSnapshot,
+            }).catch(() => {});
+        }
         executionResult = {
             ...wrapped.result,
             summary: afterHook.summary,
