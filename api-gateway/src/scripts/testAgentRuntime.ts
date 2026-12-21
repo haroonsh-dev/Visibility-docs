@@ -386,6 +386,9 @@ async function main() {
         assert.strictEqual(AI_MODEL_CATALOG.gemini.some((m) => m.id === 'gemini-3.8-flash'), true);
         assert.strictEqual(AI_MODEL_CATALOG.gemini.some((m) => m.id === 'gemini-helium'), true);
         assert.strictEqual(AI_MODEL_CATALOG.openai.some((m) => m.id === 'gpt-6.2-sol'), true);
+        assert.strictEqual(AI_MODEL_CATALOG.groq.some((m) => m.id === 'openai/gpt-oss-120b'), true);
+        assert.strictEqual(AI_MODEL_CATALOG.groq.some((m) => m.id === 'qwen/qwen3.8-27b'), true);
+        assert.strictEqual(AI_MODEL_CATALOG.groq.some((m) => m.id === 'llama-3.3-70b-versatile'), false);
 
         assert.strictEqual(supportsSamplingTemperature('anthropic', 'claude-sonnet-5-5'), false);
         assert.strictEqual(supportsSamplingTemperature('anthropic', 'claude-opus-5-5'), false);
@@ -394,7 +397,7 @@ async function main() {
         assert.strictEqual(supportsSamplingTemperature('gemini', 'gemini-4-neon'), false);
         assert.strictEqual(supportsSamplingTemperature('gemini', 'gemini-helium'), false);
         assert.strictEqual(supportsSamplingTemperature('gemini', 'gemini-3.8-flash'), true);
-        assert.strictEqual(supportsSamplingTemperature('groq', 'llama-3.3-70b-versatile'), true);
+        assert.strictEqual(supportsSamplingTemperature('groq', 'openai/gpt-oss-120b'), true);
 
         assert.strictEqual(
             resolveOpenAiCompatBaseUrl('gemini', 'https://generativelanguage.googleapis.com/v1beta'),

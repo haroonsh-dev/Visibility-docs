@@ -1,6 +1,7 @@
 import { Request, Response, NextFunction } from 'express';
 import Document from '../models/Document';
 import ApiKey, { AIProvider } from '../models/ApiKey';
+import { DEFAULT_MODELS_BY_PROVIDER } from '../constants/aiModels';
 import Organization from '../models/Organization';
 import { buildDocumentFilter, hasPermission } from '../services/accessScope';
 import {
@@ -92,7 +93,7 @@ async function resolveChatProviderConfig(
             return {
                 provider: 'groq',
                 apiKey: org.groqApiKey,
-                model: model || 'llama-3.3-70b-versatile',
+                model: model || DEFAULT_MODELS_BY_PROVIDER.groq,
                 baseUrl: 'https://api.groq.com/openai/v1',
             };
         }

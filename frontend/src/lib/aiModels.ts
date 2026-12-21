@@ -36,9 +36,8 @@ export const AI_MODEL_CATALOG: Record<AIProvider, AIModelOption[]> = {
     ],
     groq: [
         { id: "openai/gpt-oss-120b", label: "openai/gpt-oss-120b" },
-        { id: "llama-3.3-70b-versatile", label: "llama-3.3-70b-versatile" },
+        { id: "qwen/qwen3.8-27b", label: "qwen/qwen3.8-27b" },
         { id: "openai/gpt-oss-20b", label: "openai/gpt-oss-20b" },
-        { id: "llama-3.1-8b-instant", label: "llama-3.1-8b-instant" },
     ],
     custom: [],
 };
@@ -47,7 +46,7 @@ export const DEFAULT_PROVIDER_MODELS: Record<AIProvider, string> = {
     openai: "gpt-6.2-sol",
     anthropic: "claude-sonnet-5-5",
     gemini: "gemini-3.8-flash",
-    groq: "llama-3.3-70b-versatile",
+    groq: "openai/gpt-oss-120b",
     custom: "",
 };
 
