@@ -157,7 +157,88 @@ export async function testOdooConnection(conn: IIntegrationConnection): Promise<
         typeof version === 'object' && version?.server_version
             ? String(version.server_version)
             : String(version);
-    return `Odoo ${ver} — authenticated as user id ${uid}. Use push URL for document ingest.`;
+    return `Odoo ${ver} — authenticated as user id ${uid}. Live ERP write-back enabled (vendor/PO lookup, draft & post bills).`;
+}
+
+export async function testQuickBooksConnection(conn: IIntegrationConnection): Promise<string> {
+    const baseUrl = normalizeBaseUrl(cfg(conn, 'baseUrl') || 'https://quickbooks.api.intuit.com');
+    const realmId = cfg(conn, 'realmId');
+    const accessToken = sec(conn, 'accessToken') || sec(conn, 'apiKey');
+    if (!realmId || !accessToken) {
+        throw Object.assign(new Error('QuickBooks realmId and accessToken are required'), { statusCode: 400 });
+    }
+    const res = await axios.get(
+        `${baseUrl}/v3/company/${encodeURIComponent(realmId)}/companyinfo/${encodeURIComponent(realmId)}?minorversion=73`,
+        {
+            headers: { Authorization: `Bearer ${accessToken}`, Accept: 'application/json' },
+            timeout: TEST_TIMEOUT_MS,
+            validateStatus: (s) => s < 500,
+        }
+    );
+    if (res.status >= 200 && res.status < 300) {
+        const name = res.data?.CompanyInfo?.CompanyName || realmId;
+        return `QuickBooks Online connected (${name}). Live ERP write-back enabled.`;
+    }
+    throw Object.assign(new Error(`QuickBooks test failed (HTTP ${res.status})`), { statusCode: 400 });
+}
+
+export async function testXeroConnection(conn: IIntegrationConnection): Promise<string> {
+    const baseUrl = normalizeBaseUrl(cfg(conn, 'baseUrl') || 'https://api.xero.com/api.xro/2.0');
+    const tenantId = cfg(conn, 'tenantId');
+    const accessToken = sec(conn, 'accessToken') || sec(conn, 'apiKey');
+    if (!tenantId || !accessToken) {
+        throw Object.assign(new Error('Xero tenantId and accessToken are required'), { statusCode: 400 });
+    }
+    const res = await axios.get(`${baseUrl}/Organisation`, {
+        headers: {
+            Authorization: `Bearer ${accessToken}`,
+            'xero-tenant-id': tenantId,
+            Accept: 'application/json',
+        },
+        timeout: TEST_TIMEOUT_MS,
+        validateStatus: (s) => s < 500,
+    });
+    if (res.status >= 200 && res.status < 300) {
+        const name = res.data?.Organisations?.[0]?.Name || tenantId;
+        return `Xero connected (${name}). Live ERP write-back enabled.`;
+    }
+    throw Object.assign(new Error(`Xero test failed (HTTP ${res.status})`), { statusCode: 400 });
+}
+
+export async function testDocuSignConnection(conn: IIntegrationConnection): Promise<string> {
+    const baseUrl = normalizeBaseUrl(cfg(conn, 'baseUrl') || 'https://demo.docusign.net/restapi');
+    const accountId = cfg(conn, 'accountId');
+    const accessToken = sec(conn, 'accessToken') || sec(conn, 'apiKey');
+    if (!accountId || !accessToken) {
+        throw Object.assign(new Error('DocuSign accountId and accessToken are required'), { statusCode: 400 });
+    }
+    const res = await axios.get(`${baseUrl}/v2.1/accounts/${encodeURIComponent(accountId)}`, {
+        headers: { Authorization: `Bearer ${accessToken}`, Accept: 'application/json' },
+        timeout: TEST_TIMEOUT_MS,
+        validateStatus: (s) => s < 500,
+    });
+    if (res.status >= 200 && res.status < 300) {
+        return `DocuSign connected (account ${accountId}). E-signature dispatch enabled.`;
+    }
+    throw Object.assign(new Error(`DocuSign test failed (HTTP ${res.status})`), { statusCode: 400 });
+}
+
+export async function testPandaDocConnection(conn: IIntegrationConnection): Promise<string> {
+    const baseUrl = normalizeBaseUrl(cfg(conn, 'baseUrl') || 'https://api.pandadoc.com/public/v1');
+    const apiKey = sec(conn, 'apiKey');
+    if (!apiKey) {
+        throw Object.assign(new Error('PandaDoc API key is required'), { statusCode: 400 });
+    }
+    const res = await axios.get(`${baseUrl}/documents`, {
+        headers: { Authorization: `API-Key ${apiKey}`, Accept: 'application/json' },
+        params: { count: 1 },
+        timeout: TEST_TIMEOUT_MS,
+        validateStatus: (s) => s < 500,
+    });
+    if (res.status >= 200 && res.status < 300) {
+        return 'PandaDoc connected. E-signature dispatch enabled.';
+    }
+    throw Object.assign(new Error(`PandaDoc test failed (HTTP ${res.status})`), { statusCode: 400 });
 }
 
 export async function testRemoteProviderConnection(conn: IIntegrationConnection): Promise<string> {
@@ -168,6 +249,14 @@ export async function testRemoteProviderConnection(conn: IIntegrationConnection)
             return testDynamics365Connection(conn);
         case 'odoo':
             return testOdooConnection(conn);
+        case 'quickbooks':
+            return testQuickBooksConnection(conn);
+        case 'xero':
+            return testXeroConnection(conn);
+        case 'docusign':
+            return testDocuSignConnection(conn);
+        case 'pandadoc':
+            return testPandaDocConnection(conn);
         default:
             throw Object.assign(new Error(`No remote test for provider ${conn.providerId}`), { statusCode: 400 });
     }

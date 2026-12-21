@@ -3,8 +3,23 @@
  * plan → confirm → act (assign / complete) → re-sync → stop (max steps).
  * Provider writes use ClickUp / Slack adapters; chat stays provider-agnostic.
  */
-import type { AuthUser } from './accessScope';
+import mongoose from 'mongoose';
+import { PERMISSIONS } from '../types/permissions';
+import { hasPermission, type AuthUser } from './accessScope';
+import { recordActivity } from './activityLog';
+import { checkToolPolicy, isAiServiceEnabled } from './aiServiceClient';
+import { policyBlocksSend } from '../utils/policyGate';
 import { formatAgentHeading, formatAgentIntro } from './agentResponseFormat';
+import {
+    appendAgentRunStep,
+    cancelPendingApproval,
+    claimPendingApproval,
+    createAgentRun,
+    createPendingApproval,
+    finalizePendingApproval,
+    findActivePendingPlaybookApproval,
+} from './agentRunService';
+import { withIdempotency } from './idempotencyService';
 import {
     assignTaskForConnection,
     completeTaskForConnection,
@@ -29,7 +44,10 @@ export type PlaybookKind = 'close_open' | 'assign_open' | 'process_open';
 
 type PendingPlaybook = {
     key: string;
+    approvalId?: string;
+    runId?: string;
     userId: string;
+    userRole: string;
     organizationId: string;
     kind: PlaybookKind;
     assigneeId?: number;
@@ -39,13 +57,23 @@ type PendingPlaybook = {
     createdAt: number;
 };
 
+// In-memory store is used ONLY when MongoDB is disconnected (unit tests).
+// Live traffic persists plans in AgentRun + PendingApproval collections.
 const pendingByKey = new Map<string, PendingPlaybook>();
+
+function isDbConnected(): boolean {
+    return mongoose.connection.readyState === 1;
+}
 
 function prunePending() {
     const now = Date.now();
     for (const [k, v] of pendingByKey) {
         if (now - v.createdAt > PENDING_TTL_MS) pendingByKey.delete(k);
     }
+}
+
+function canExecuteTaskPlaybook(user: AuthUser): boolean {
+    return hasPermission(user, PERMISSIONS.PAGE_INTEGRATIONS);
 }
 
 function playbookKey(user: AuthUser, sessionId?: string, phase3Agent?: string): string {
@@ -151,15 +179,82 @@ function filterPlaybookTasks(rows: IntegrationTaskRow[], kind: PlaybookKind): In
 
 async function executePlaybook(
     pending: PendingPlaybook,
+    actor: AuthUser,
     phase3Agent?: string
 ): Promise<IntegrationTaskChatResult> {
-    const userStub: AuthUser = {
-        userId: pending.userId,
-        role: 'admin',
-        organizationId: pending.organizationId,
-    };
-    const conn = await resolveTaskIntegrationConnection(userStub);
+    // Enforce real caller identity — never escalate to a hardcoded admin role.
+    const callerOrgId = String(actor.organizationId || '');
+    if (actor.userId !== pending.userId || (callerOrgId && callerOrgId !== pending.organizationId)) {
+        return {
+            handled: true,
+            answer: 'Only the user who created this playbook plan can confirm and run it.',
+        };
+    }
+
+    if (!canExecuteTaskPlaybook(actor)) {
+        if (pending.approvalId && pending.runId) {
+            await finalizePendingApproval({
+                approvalId: pending.approvalId,
+                runId: pending.runId,
+                status: 'failed',
+                executionError: 'Caller lacks page.integrations permission',
+            });
+        }
+        pendingByKey.delete(pending.key);
+        return {
+            handled: true,
+            answer: 'You do not have permission to execute bulk integration task actions (requires `page.integrations`).',
+        };
+    }
+
+    // Enforce policy gate when live DB + AI backend policy service are enabled.
+    if (isDbConnected() && isAiServiceEnabled()) {
+        const policy = await checkToolPolicy(
+            'integrations.send',
+            pending.organizationId,
+            ['tool.integrations.send'],
+            actor.userId
+        );
+        if (!policy) {
+            if (pending.approvalId && pending.runId) {
+                await finalizePendingApproval({
+                    approvalId: pending.approvalId,
+                    runId: pending.runId,
+                    status: 'failed',
+                    executionError: 'Tool policy service unavailable',
+                });
+            }
+            return {
+                handled: true,
+                answer: 'Tool policy service is unavailable — bulk integration task changes are blocked until the AI backend is reachable.',
+            };
+        }
+        if (policyBlocksSend(policy.decision)) {
+            if (pending.approvalId && pending.runId) {
+                await finalizePendingApproval({
+                    approvalId: pending.approvalId,
+                    runId: pending.runId,
+                    status: 'failed',
+                    executionError: policy.reason || `Blocked by policy (${policy.decision})`,
+                });
+            }
+            return {
+                handled: true,
+                answer: policy.reason || 'Bulk integration task action was blocked by policy.',
+            };
+        }
+    }
+
+    const conn = await resolveTaskIntegrationConnection(actor);
     if (!conn) {
+        if (pending.approvalId && pending.runId) {
+            await finalizePendingApproval({
+                approvalId: pending.approvalId,
+                runId: pending.runId,
+                status: 'failed',
+                executionError: 'Task integration no longer available',
+            });
+        }
         pendingByKey.delete(pending.key);
         return {
             handled: true,
@@ -167,8 +262,17 @@ async function executePlaybook(
                 'Task integration is no longer available. Reconnect under Admin → Integrations.',
         };
     }
-    const { apiToken, listId } = connectionCreds(conn);
+    const { apiToken } = connectionCreds(conn);
     if (!apiToken) {
+        if (pending.approvalId && pending.runId) {
+            await finalizePendingApproval({
+                approvalId: pending.approvalId,
+                runId: pending.runId,
+                status: 'failed',
+                executionError: 'Integration credentials are missing',
+            });
+        }
+        pendingByKey.delete(pending.key);
         return { handled: true, answer: 'Integration credentials are missing.' };
     }
 
@@ -184,23 +288,35 @@ async function executePlaybook(
     for (let i = 0; i < batch.length; i++) {
         const t = batch[i];
         const stepNo = i + 1;
+        const stepStart = new Date();
         try {
-            if (
-                (pending.kind === 'assign_open' || pending.kind === 'process_open') &&
-                pending.assigneeId
-            ) {
-                await assignTaskForConnection(conn, t.taskId, {
-                    add: [pending.assigneeId],
-                    taskName: t.name,
-                });
-            }
-            if (pending.kind === 'close_open' || pending.kind === 'process_open') {
-                await completeTaskForConnection(conn, t.taskId, {
-                    taskName: t.name,
-                    status: completeStatus,
-                });
-            }
-            await refreshTaskRecordAfterWrite(conn, t.taskId);
+            const { replayed, key: idempotencyKey } = await withIdempotency(
+                {
+                    organizationId: pending.organizationId,
+                    runId: pending.runId ?? null,
+                    toolName: 'integration_task.playbook_step',
+                    targetKey: `${pending.kind}:${t.taskId}:${pending.assigneeId ?? 'keep'}:${completeStatus}`,
+                },
+                async () => {
+                    if (
+                        (pending.kind === 'assign_open' || pending.kind === 'process_open') &&
+                        pending.assigneeId
+                    ) {
+                        await assignTaskForConnection(conn, t.taskId, {
+                            add: [pending.assigneeId],
+                            taskName: t.name,
+                        });
+                    }
+                    if (pending.kind === 'close_open' || pending.kind === 'process_open') {
+                        await completeTaskForConnection(conn, t.taskId, {
+                            taskName: t.name,
+                            status: completeStatus,
+                        });
+                    }
+                    await refreshTaskRecordAfterWrite(conn, t.taskId);
+                    return { taskId: t.taskId, kind: pending.kind, status: 'ok' };
+                }
+            );
             ok += 1;
             const action =
                 pending.kind === 'assign_open'
@@ -208,7 +324,21 @@ async function executePlaybook(
                     : pending.kind === 'close_open'
                       ? `marked **${completeStatus}**`
                       : `processed${pending.assigneeLabel ? ` (→ ${pending.assigneeLabel})` : ''} + **${completeStatus}**`;
-            steps.push(`${stepNo}. ✅ **${t.name}** — ${action}`);
+            steps.push(`${stepNo}. ✅ **${t.name}** — ${action}${replayed ? ' (replayed safely)' : ''}`);
+            if (pending.runId) {
+                await appendAgentRunStep(pending.runId, {
+                    kind: 'tool_call',
+                    status: 'completed',
+                    toolName: 'integration_task.playbook_step',
+                    riskTier: 'high_risk',
+                    policyDecision: 'allow_with_audit',
+                    input: { taskId: t.taskId, taskName: t.name, kind: pending.kind },
+                    output: { action, replayed },
+                    idempotencyKey,
+                    startedAt: stepStart,
+                    durationMs: Date.now() - stepStart.getTime(),
+                });
+            }
             citations.push({
                 documentId: t.documentId,
                 filename: `${t.name}.json`,
@@ -219,10 +349,53 @@ async function executePlaybook(
             fail += 1;
             const msg = e instanceof Error ? e.message : 'failed';
             steps.push(`${stepNo}. ❌ **${t.name}** — ${msg}`);
+            if (pending.runId) {
+                await appendAgentRunStep(pending.runId, {
+                    kind: 'tool_call',
+                    status: 'failed',
+                    toolName: 'integration_task.playbook_step',
+                    riskTier: 'high_risk',
+                    policyDecision: 'allow_with_audit',
+                    input: { taskId: t.taskId, taskName: t.name, kind: pending.kind },
+                    error: msg,
+                    startedAt: stepStart,
+                    durationMs: Date.now() - stepStart.getTime(),
+                });
+            }
         }
     }
 
     pendingByKey.delete(pending.key);
+
+    if (pending.approvalId && pending.runId) {
+        await finalizePendingApproval({
+            approvalId: pending.approvalId,
+            runId: pending.runId,
+            status: fail > 0 && ok === 0 ? 'failed' : 'executed',
+            executionResult: { ok, fail, total: batch.length, steps },
+            executionError: fail > 0 && ok === 0 ? `${fail} of ${batch.length} steps failed` : null,
+        });
+    }
+
+    if (isDbConnected()) {
+        await recordActivity({
+            actorUserId: actor.userId,
+            actorRole: actor.role,
+            organizationId: pending.organizationId,
+            action: 'playbook.execute',
+            category: 'chat',
+            outcome: fail > 0 && ok === 0 ? 'failure' : 'success',
+            resourceType: 'agent_run',
+            resourceId: pending.runId || pending.key,
+            metadata: {
+                kind: pending.kind,
+                agentId: phase3Agent || 'any_agent',
+                ok,
+                fail,
+                approvalId: pending.approvalId || null,
+            },
+        });
+    }
 
     const remaining = pending.tasks.length - batch.length;
     return {
@@ -248,6 +421,35 @@ async function executePlaybook(
     };
 }
 
+function hydratePendingFromDoc(doc: {
+    approvalId: string;
+    runId: string;
+    requestedByUserId: string;
+    requestedByRole: string;
+    organizationId: string;
+    rawArgs: Record<string, unknown>;
+    metadata?: Record<string, unknown>;
+    createdAt?: Date;
+}): PendingPlaybook {
+    const args = doc.rawArgs || {};
+    return {
+        key: String(doc.metadata?.playbookKey || ''),
+        approvalId: doc.approvalId,
+        runId: doc.runId,
+        userId: doc.requestedByUserId,
+        userRole: doc.requestedByRole,
+        organizationId: doc.organizationId,
+        kind: (args.kind as PlaybookKind) || 'process_open',
+        assigneeId: typeof args.assigneeId === 'number' ? args.assigneeId : undefined,
+        assigneeLabel: typeof args.assigneeLabel === 'string' ? args.assigneeLabel : undefined,
+        completeStatus: String(args.completeStatus || ''),
+        tasks: Array.isArray(args.tasks)
+            ? (args.tasks as Array<{ taskId: string; documentId: string; name: string }>)
+            : [],
+        createdAt: doc.createdAt ? new Date(doc.createdAt).getTime() : Date.now(),
+    };
+}
+
 export async function tryIntegrationTaskPlaybookCommand(params: {
     user: AuthUser;
     question: string;
@@ -256,11 +458,48 @@ export async function tryIntegrationTaskPlaybookCommand(params: {
 }): Promise<IntegrationTaskChatResult> {
     prunePending();
     const key = playbookKey(params.user, params.sessionId, params.phase3Agent);
-    const pending = pendingByKey.get(key);
+    const orgId = String(params.user.organizationId || 'no-org');
+
+    const dbActiveApproval = isDbConnected()
+        ? await findActivePendingPlaybookApproval({ playbookKey: key, organizationId: orgId })
+        : null;
+    const pending: PendingPlaybook | undefined = dbActiveApproval
+        ? hydratePendingFromDoc(dbActiveApproval)
+        : !isDbConnected()
+          ? pendingByKey.get(key)
+          : undefined;
 
     if (pending) {
         if (detectPlaybookCancel(params.question)) {
+            if (params.user.userId !== pending.userId) {
+                return {
+                    handled: true,
+                    answer: 'Only the user who created this playbook plan can cancel it.',
+                };
+            }
             pendingByKey.delete(key);
+            if (pending.approvalId) {
+                await cancelPendingApproval({
+                    approvalId: pending.approvalId,
+                    organizationId: pending.organizationId,
+                    decidedByUserId: params.user.userId,
+                    status: 'cancelled',
+                    notes: 'Cancelled via chat',
+                });
+            }
+            if (isDbConnected()) {
+                await recordActivity({
+                    actorUserId: params.user.userId,
+                    actorRole: params.user.role,
+                    organizationId: pending.organizationId,
+                    action: 'playbook.cancel',
+                    category: 'chat',
+                    outcome: 'success',
+                    resourceType: 'agent_run',
+                    resourceId: pending.runId || key,
+                    metadata: { approvalId: pending.approvalId || null },
+                });
+            }
             return {
                 handled: true,
                 answer: [
@@ -271,7 +510,42 @@ export async function tryIntegrationTaskPlaybookCommand(params: {
             };
         }
         if (detectPlaybookConfirm(params.question)) {
-            return executePlaybook(pending, params.phase3Agent);
+            // Authorize identity and RBAC BEFORE atomically claiming the approval
+            // so unauthorized callers can never lock or consume another user's plan.
+            const callerOrgId = String(params.user.organizationId || '');
+            if (
+                params.user.userId !== pending.userId ||
+                (callerOrgId && callerOrgId !== pending.organizationId)
+            ) {
+                return {
+                    handled: true,
+                    answer: 'Only the user who created this playbook plan can confirm and run it.',
+                };
+            }
+            if (!canExecuteTaskPlaybook(params.user)) {
+                return {
+                    handled: true,
+                    answer: 'You do not have permission to execute bulk integration task actions (requires `page.integrations`).',
+                };
+            }
+            if (pending.approvalId && isDbConnected()) {
+                const claimed = await claimPendingApproval({
+                    approvalId: pending.approvalId,
+                    organizationId: pending.organizationId,
+                    decidedByUserId: params.user.userId,
+                    notes: 'Confirmed via chat',
+                });
+                if (!claimed) {
+                    return {
+                        handled: true,
+                        answer: 'This playbook plan was already executed, cancelled, or expired.',
+                    };
+                }
+                return executePlaybook(hydratePendingFromDoc(claimed), params.user, params.phase3Agent);
+            }
+            // Disconnected unit-test fallback: delete before executing to prevent replay.
+            pendingByKey.delete(key);
+            return executePlaybook(pending, params.user, params.phase3Agent);
         }
         if (!detectPlaybookAsk(params.question)) {
             return { handled: false };
@@ -282,6 +556,17 @@ export async function tryIntegrationTaskPlaybookCommand(params: {
 
     if (!detectPlaybookAsk(params.question)) {
         return { handled: false };
+    }
+
+    if (!canExecuteTaskPlaybook(params.user)) {
+        return {
+            handled: true,
+            answer: [
+                playbookHeading(params.phase3Agent, 'Task playbook'),
+                '',
+                'You do not have permission to run bulk integration task playbooks (requires `page.integrations`).',
+            ].join('\n'),
+        };
     }
 
     const kind = parsePlaybookKind(params.question);
@@ -368,22 +653,11 @@ export async function tryIntegrationTaskPlaybookCommand(params: {
 
     const completeStatus = await resolveCompleteStatusForConnection(conn);
 
-    const plan: PendingPlaybook = {
-        key,
-        userId: params.user.userId,
-        organizationId: String(params.user.organizationId || conn.organizationId),
-        kind,
-        assigneeId,
-        assigneeLabel,
-        completeStatus,
-        tasks: targets.map((t) => ({
-            taskId: t.taskId,
-            documentId: t.documentId,
-            name: t.name,
-        })),
-        createdAt: Date.now(),
-    };
-    pendingByKey.set(key, plan);
+    const planTasks = targets.map((t) => ({
+        taskId: t.taskId,
+        documentId: t.documentId,
+        name: t.name,
+    }));
 
     const checklist = targets
         .map((t, i) => {
@@ -400,6 +674,106 @@ export async function tryIntegrationTaskPlaybookCommand(params: {
               ? `Mark each **${completeStatus}**`
               : `Assign${assigneeLabel ? ` to **${assigneeLabel}**` : ' (keep current assignees)'} then mark **${completeStatus}**`;
 
+    const effectiveOrgId = String(params.user.organizationId || conn.organizationId);
+    const effectiveAgentId = String(params.phase3Agent || 'other_agent');
+    let approvalId: string | undefined;
+    let runId: string | undefined;
+
+    if (isDbConnected()) {
+        // Supersede any older pending playbook for the exact same session/agent key.
+        if (dbActiveApproval) {
+            await cancelPendingApproval({
+                approvalId: dbActiveApproval.approvalId,
+                organizationId: effectiveOrgId,
+                decidedByUserId: params.user.userId,
+                status: 'cancelled',
+                notes: 'Superseded by a newer playbook plan',
+            });
+        }
+        const run = await createAgentRun({
+            organizationId: effectiveOrgId,
+            userId: params.user.userId,
+            userRole: params.user.role,
+            sessionId: params.sessionId ?? null,
+            agentId: effectiveAgentId,
+            triggerType: 'playbook',
+            goal: params.question,
+            maxSteps: MAX_STEPS,
+            status: 'awaiting_approval',
+            metadata: { playbookKey: key, kind, providerId: conn.providerId },
+        });
+        runId = run?.runId;
+        if (run) {
+            await appendAgentRunStep(run.runId, {
+                kind: 'approval_gate',
+                status: 'awaiting_approval',
+                toolName: 'integration_task.playbook',
+                riskTier: 'high_risk',
+                policyDecision: 'approval_required',
+                input: { kind, assigneeLabel: assigneeLabel || null, taskCount: planTasks.length },
+            });
+            const approval = await createPendingApproval({
+                runId: run.runId,
+                organizationId: effectiveOrgId,
+                requestedByUserId: params.user.userId,
+                requestedByRole: params.user.role,
+                sessionId: params.sessionId ?? null,
+                agentId: effectiveAgentId,
+                toolName: 'integration_task.playbook',
+                riskTier: 'high_risk',
+                title: `${agentLabel(params.phase3Agent)}: ${kindLabel(kind)} (${planTasks.length} tasks)`,
+                payloadPreview: {
+                    kind,
+                    providerId: conn.providerId,
+                    assigneeLabel: assigneeLabel || null,
+                    completeStatus,
+                    tasks: planTasks.map((t) => t.name),
+                },
+                rawArgs: {
+                    kind,
+                    assigneeId: assigneeId ?? null,
+                    assigneeLabel: assigneeLabel ?? null,
+                    completeStatus,
+                    tasks: planTasks,
+                },
+                requiredPermission: PERMISSIONS.PAGE_INTEGRATIONS,
+                ttlMs: PENDING_TTL_MS,
+                metadata: { playbookKey: key },
+            });
+            approvalId = approval?.approvalId;
+        }
+        await recordActivity({
+            actorUserId: params.user.userId,
+            actorRole: params.user.role,
+            organizationId: effectiveOrgId,
+            action: 'playbook.plan',
+            category: 'chat',
+            outcome: 'success',
+            resourceType: 'agent_run',
+            resourceId: runId || key,
+            metadata: {
+                kind,
+                agentId: effectiveAgentId,
+                taskCount: planTasks.length,
+                approvalId: approvalId || null,
+            },
+        });
+    } else {
+        const plan: PendingPlaybook = {
+            key,
+            userId: params.user.userId,
+            userRole: params.user.role,
+            organizationId: effectiveOrgId,
+            kind,
+            assigneeId,
+            assigneeLabel,
+            completeStatus,
+            tasks: planTasks,
+            createdAt: Date.now(),
+        };
+        pendingByKey.set(key, plan);
+    }
+
     return {
         handled: true,
         answer: [
@@ -414,7 +788,9 @@ export async function tryIntegrationTaskPlaybookCommand(params: {
             '**Checklist:**',
             checklist,
             '',
-            'Reply **yes** to run the loop, or **cancel** to abort.',
+            approvalId
+                ? `Reply **yes** to run the loop, or **cancel** to abort. _(Approval ID: \`${approvalId}\`)_`
+                : 'Reply **yes** to run the loop, or **cancel** to abort.',
         ].join('\n'),
         citations: targets.map((t) => ({
             documentId: t.documentId,

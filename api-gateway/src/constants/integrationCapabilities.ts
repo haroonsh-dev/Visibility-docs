@@ -14,6 +14,8 @@ export type IntegrationProviderCapabilities = {
     remoteTest: boolean;
     /** ERP / middleware — documents arrive via customer push job */
     middlewarePush: boolean;
+    /** Supports live agent ERP write-back (vendor/PO lookup, draft & post bills) */
+    erpWriteBack: boolean;
 };
 
 const DEFAULT: IntegrationProviderCapabilities = {
@@ -23,6 +25,7 @@ const DEFAULT: IntegrationProviderCapabilities = {
     recordIngest: true,
     remoteTest: false,
     middlewarePush: true,
+    erpWriteBack: false,
 };
 
 export const PROVIDER_CAPABILITIES: Record<IntegrationProviderId, IntegrationProviderCapabilities> = {
@@ -33,14 +36,19 @@ export const PROVIDER_CAPABILITIES: Record<IntegrationProviderId, IntegrationPro
         recordIngest: true,
         remoteTest: true,
         middlewarePush: false,
+        erpWriteBack: false,
     },
     sharepoint: { ...DEFAULT, remoteTest: false },
     onedrive: { ...DEFAULT, remoteTest: false },
     shared_folder_sftp: { ...DEFAULT, remoteTest: false },
     email_inbox: { ...DEFAULT, remoteTest: false },
-    dynamics365: { ...DEFAULT, remoteTest: true, middlewarePush: true },
-    sap: { ...DEFAULT, remoteTest: true, middlewarePush: true },
-    odoo: { ...DEFAULT, remoteTest: true, middlewarePush: true },
+    dynamics365: { ...DEFAULT, remoteTest: true, middlewarePush: true, erpWriteBack: true },
+    sap: { ...DEFAULT, remoteTest: true, middlewarePush: true, erpWriteBack: true },
+    odoo: { ...DEFAULT, remoteTest: true, middlewarePush: true, erpWriteBack: true },
+    quickbooks: { ...DEFAULT, remoteTest: true, middlewarePush: true, erpWriteBack: true },
+    xero: { ...DEFAULT, remoteTest: true, middlewarePush: true, erpWriteBack: true },
+    docusign: { ...DEFAULT, remoteTest: true, middlewarePush: false, erpWriteBack: false },
+    pandadoc: { ...DEFAULT, remoteTest: true, middlewarePush: false, erpWriteBack: false },
     ignition: { ...DEFAULT, remoteTest: false },
     mastercontrol: { ...DEFAULT, remoteTest: false },
     fiix_upkeep: { ...DEFAULT, remoteTest: false },
@@ -51,6 +59,7 @@ export const PROVIDER_CAPABILITIES: Record<IntegrationProviderId, IntegrationPro
         recordIngest: true,
         remoteTest: true,
         middlewarePush: false,
+        erpWriteBack: false,
     },
     slack: {
         pullSchedule: true,
@@ -59,6 +68,7 @@ export const PROVIDER_CAPABILITIES: Record<IntegrationProviderId, IntegrationPro
         recordIngest: true,
         remoteTest: true,
         middlewarePush: false,
+        erpWriteBack: false,
     },
     custom_webhook: {
         pullSchedule: false,
@@ -67,6 +77,7 @@ export const PROVIDER_CAPABILITIES: Record<IntegrationProviderId, IntegrationPro
         recordIngest: true,
         remoteTest: false,
         middlewarePush: false,
+        erpWriteBack: false,
     },
     sql_csv_drop: { ...DEFAULT, remoteTest: false },
 };

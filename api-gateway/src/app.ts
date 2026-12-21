@@ -17,8 +17,13 @@ import departmentRoutes from './routes/departments';
 import settingsRoutes from './routes/settings';
 import plansRoutes from './routes/plans';
 import integrationsRoutes from './routes/integrations';
+import mcpServersRoutes from './routes/mcpServers';
 import emailReportsRoutes from './routes/emailReports';
 import agentsToolsRoutes from './routes/agentsTools';
+import agentRunsRoutes from './routes/agentRuns';
+import agentTriggersRoutes from './routes/agentTriggers';
+import governanceRoutes from './routes/governance';
+import approvalCallbacksRoutes from './routes/approvalCallbacks';
 import { agentApiPublicRouter, agentApiAdminRouter } from './routes/agentApi';
 import mcpSseRouter from './mcp/sse';
 import { errorHandler, notFound } from './middleware/errorHandler';
@@ -64,9 +69,15 @@ app.use(
 );
 app.use(helmet({ crossOriginResourcePolicy: { policy: 'cross-origin' } }));
 app.use(morgan('dev'));
-// Keep JSON small — large files use multipart/multer (disk), not JSON bodies
-app.use(express.json({ limit: process.env.JSON_BODY_LIMIT || '2mb' }));
-app.use(express.urlencoded({ extended: true, limit: process.env.JSON_BODY_LIMIT || '2mb' }));
+// Keep JSON small — large files use multipart/multer (disk), not JSON bodies.
+// Capture exact raw bytes only on Slack approval callback for HMAC-SHA256 signature verification.
+const captureSlackRawBody = (req: express.Request, _res: express.Response, buf: Buffer) => {
+    if (req.originalUrl?.startsWith('/api/docs/approvals/callbacks/slack')) {
+        (req as express.Request & { rawBody?: string }).rawBody = buf.toString('utf8');
+    }
+};
+app.use(express.json({ limit: process.env.JSON_BODY_LIMIT || '2mb', verify: captureSlackRawBody }));
+app.use(express.urlencoded({ extended: true, limit: process.env.JSON_BODY_LIMIT || '2mb', verify: captureSlackRawBody }));
 app.use(cookieParser());
 
 app.get('/', (_req, res) => {
@@ -100,10 +111,15 @@ app.use('/api/docs/groq', groqRoutes);
 app.use('/api/docs/departments', departmentRoutes);
 app.use('/api/docs/settings', settingsRoutes);
 app.use('/api/docs/plans', plansRoutes);
+app.use('/api/docs/integrations/mcp-servers', mcpServersRoutes);
 app.use('/api/docs/integrations', integrationsRoutes);
 app.use('/api/docs/email-reports', emailReportsRoutes);
 app.use('/api/docs/super-admin', superAdminRoutes);
 app.use('/api/docs/agents', agentsToolsRoutes);
+app.use('/api/docs/approvals/callbacks', approvalCallbacksRoutes);
+app.use('/api/docs/agent-runs', agentRunsRoutes);
+app.use('/api/docs/agent-triggers', agentTriggersRoutes);
+app.use('/api/docs/governance', governanceRoutes);
 app.use('/api/docs/agent-api', agentApiAdminRouter);
 /** Public Agent Ask API for external apps (Bearer / X-Agent-Key). */
 app.use('/api/v1/agents', agentApiPublicRouter);

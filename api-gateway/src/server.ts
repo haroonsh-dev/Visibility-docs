@@ -53,6 +53,28 @@ async function start() {
         } catch (err: any) {
             logger.warn(`[chat-focus] prune failed: ${err?.message || err}`);
         }
+        try {
+            const { runDueAgentTriggers } = await import('./services/agentTriggerService');
+            const stats = await runDueAgentTriggers();
+            if (stats.claimed > 0) {
+                logger.info(
+                    `[agent-triggers] ran ${stats.claimed} scheduled trigger(s): ${stats.succeeded} ok, ${stats.failed} failed`
+                );
+            }
+        } catch (err: any) {
+            logger.warn(`[agent-triggers] tick failed: ${err?.message || err}`);
+        }
+        try {
+            const { pollInboundEmailTriggers } = await import('./services/inboundEmailWatcherService');
+            const emailStats = await pollInboundEmailTriggers();
+            if (emailStats.ingested > 0) {
+                logger.info(
+                    `[email-watcher] polled ${emailStats.polled} watcher(s): ${emailStats.ingested} ingested, ${emailStats.triggered} triggered`
+                );
+            }
+        } catch (err: any) {
+            logger.warn(`[email-watcher] tick failed: ${err?.message || err}`);
+        }
     };
 
     setInterval(() => {

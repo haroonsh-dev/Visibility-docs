@@ -11,6 +11,7 @@ export interface IApiKey extends Document {
     aiModel?: string | null;
     baseUrl?: string | null;
     isActive: boolean;
+    isPrimary?: boolean;
     createdBy: string;
     createdAt: Date;
     updatedAt: Date;
@@ -26,6 +27,7 @@ const ApiKeySchema = new Schema<IApiKey>(
         aiModel: { type: String, default: null },
         baseUrl: { type: String, default: null },
         isActive: { type: Boolean, default: true },
+        isPrimary: { type: Boolean, default: false },
         createdBy: { type: String, required: true },
     },
     { timestamps: true }

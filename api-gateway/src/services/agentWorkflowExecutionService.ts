@@ -120,6 +120,20 @@ export async function runAgentDocumentWorkflow(
             details: result.details,
         });
 
+        // Step 8: Fire any active on_document_processed AgentTriggers asynchronously
+        void import('./agentTriggerService')
+            .then((m) =>
+                m.dispatchDocumentProcessedTriggers(
+                    {
+                        documentId: doc.documentId,
+                        originalFilename: doc.originalFilename,
+                        classification: doc.classification,
+                    },
+                    effectiveOrgId
+                )
+            )
+            .catch(() => {});
+
         return result;
     } catch (err: any) {
         logger.error(`[AgentWorkflow] Error executing workflow for ${doc.documentId}: ${err?.message || err}`);

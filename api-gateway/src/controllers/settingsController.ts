@@ -10,11 +10,18 @@ import {
     type OrgFinanceSettings,
 } from '../services/orgFinanceSettingsService';
 
+import {
+    AI_MODEL_CATALOG,
+    DEFAULT_MODELS_BY_PROVIDER,
+    mergeProviderModels,
+} from '../constants/aiModels';
+import { fetchLiveModelIdsForKey } from '../agentRuntime/llmProviderAdapter';
+
 export const PROVIDER_DEFAULTS: Record<AIProvider, { label: string; model: string; baseUrl?: string }> = {
-    groq: { label: 'Groq', model: 'llama-3.3-70b-versatile', baseUrl: 'https://api.groq.com/openai/v1' },
-    openai: { label: 'OpenAI', model: 'gpt-4o', baseUrl: 'https://api.openai.com/v1' },
-    gemini: { label: 'Gemini', model: 'gemini-2.0-flash', baseUrl: 'https://generativelanguage.googleapis.com/v1beta' },
-    anthropic: { label: 'Claude', model: 'claude-3-5-sonnet-20241022', baseUrl: 'https://api.anthropic.com/v1' },
+    groq: { label: 'Groq', model: DEFAULT_MODELS_BY_PROVIDER.groq, baseUrl: 'https://api.groq.com/openai/v1' },
+    openai: { label: 'OpenAI', model: DEFAULT_MODELS_BY_PROVIDER.openai, baseUrl: 'https://api.openai.com/v1' },
+    gemini: { label: 'Gemini', model: DEFAULT_MODELS_BY_PROVIDER.gemini, baseUrl: 'https://generativelanguage.googleapis.com/v1beta' },
+    anthropic: { label: 'Claude', model: DEFAULT_MODELS_BY_PROVIDER.anthropic, baseUrl: 'https://api.anthropic.com/v1' },
     custom: { label: 'Custom', model: '', baseUrl: '' },
 };
 
@@ -36,17 +43,25 @@ export const listApiKeys = async (req: Request, res: Response, next: NextFunctio
         const filter: Record<string, unknown> = {};
         if (orgId) filter.organizationId = orgId;
 
-        const keys = await ApiKey.find(filter).sort({ provider: 1, createdAt: -1 }).lean();
+        const keys = await ApiKey.find(filter).sort({ isPrimary: -1, updatedAt: -1, createdAt: 1 }).lean();
 
         // Mask the API keys for security
         const masked = keys.map((k) => ({
             ...k,
             apiKey: maskKey(k.apiKey),
             model: k.aiModel,
+            isPrimary: Boolean(k.isPrimary),
             hasKey: k.apiKey.length > 0,
         }));
 
-        res.json({ success: true, data: { keys: masked, providerDefaults: PROVIDER_DEFAULTS } });
+        res.json({
+            success: true,
+            data: {
+                keys: masked,
+                providerDefaults: PROVIDER_DEFAULTS,
+                modelCatalog: AI_MODEL_CATALOG,
+            },
+        });
     } catch (error) {
         next(error);
     }
@@ -64,7 +79,7 @@ export const saveApiKey = async (req: Request, res: Response, next: NextFunction
             return res.status(400).json({ success: false, message: 'organizationId required' });
         }
 
-        const { provider, apiKey, label, model, baseUrl, keyId } = req.body || {};
+        const { provider, apiKey, label, model, baseUrl, keyId, createNew } = req.body || {};
 
         if (!provider || !Object.keys(PROVIDER_DEFAULTS).includes(provider)) {
             return res.status(400).json({ success: false, message: 'Invalid provider. Must be groq, openai, gemini, anthropic, or custom' });
@@ -88,7 +103,7 @@ export const saveApiKey = async (req: Request, res: Response, next: NextFunction
         if (keyId) {
             keyDoc = await ApiKey.findOne({ keyId, ...orgFilter });
         }
-        if (!keyDoc) {
+        if (!keyDoc && !(createNew && provider === 'custom')) {
             keyDoc = await ApiKey.findOne({ provider, ...orgFilter });
         }
 
@@ -223,23 +238,148 @@ export const getProviderConfig = async (req: Request, res: Response, next: NextF
         const filter: Record<string, unknown> = { isActive: true };
         if (orgId) filter.organizationId = orgId;
 
-        const activeKeys = await ApiKey.find(filter).lean();
+        const activeKeys = await ApiKey.find(filter).sort({ isPrimary: -1, updatedAt: -1 }).lean();
         const providers = activeKeys.map((k) => ({
             provider: k.provider,
             apiKey: k.apiKey,
             model: k.aiModel,
             baseUrl: k.baseUrl,
             label: k.label,
+            isPrimary: Boolean(k.isPrimary),
         }));
 
-        // Determine primary provider (first active one, preferring groq)
-        const primary = providers.find((p) => p.provider === 'groq') || providers[0] || null;
+        // Respect explicit primary key first; otherwise fall back to most recently updated active key.
+        const primary = providers.find((p) => p.isPrimary) || providers[0] || null;
 
         res.json({
             success: true,
             data: {
                 primary: primary ? { provider: primary.provider, apiKey: primary.apiKey, model: primary.model, baseUrl: primary.baseUrl } : null,
                 providers,
+            },
+        });
+    } catch (error) {
+        next(error);
+    }
+};
+
+/** Fetch live model IDs for a provider (using entered or saved API key) merged with catalog */
+export const listProviderModels = async (req: Request, res: Response, next: NextFunction) => {
+    try {
+        if (!hasPermission(req.user, PERMISSIONS.PAGE_SETTINGS)) {
+            return res.status(403).json({ success: false, message: 'Missing permission: page.settings' });
+        }
+        const orgId = requireOrg(req);
+        const { provider, apiKey, keyId, baseUrl, refresh } = req.body || {};
+        if (!provider || !Object.keys(PROVIDER_DEFAULTS).includes(provider)) {
+            return res.status(400).json({ success: false, message: 'Invalid provider' });
+        }
+
+        const typedProvider = provider as AIProvider;
+        const orgFilter = orgId ? { organizationId: orgId } : {};
+        let keyDoc = null;
+        if (keyId) keyDoc = await ApiKey.findOne({ keyId, ...orgFilter }).lean();
+        if (!keyDoc) keyDoc = await ApiKey.findOne({ provider: typedProvider, ...orgFilter }).lean();
+
+        const rawKey = typeof apiKey === 'string' && apiKey.trim() && !apiKey.includes('*')
+            ? apiKey.trim()
+            : keyDoc?.apiKey || '';
+
+        const effectiveBaseUrl = (typeof baseUrl === 'string' && baseUrl.trim())
+            ? baseUrl.trim()
+            : (keyDoc?.baseUrl || PROVIDER_DEFAULTS[typedProvider].baseUrl || null);
+
+        if (!rawKey) {
+            return res.json({
+                success: true,
+                data: {
+                    models: mergeProviderModels(typedProvider, keyDoc?.aiModel, []),
+                    liveCount: 0,
+                    usedLive: false,
+                    message: 'Add an API key to fetch live models from this provider.',
+                },
+            });
+        }
+
+        const result = await fetchLiveModelIdsForKey({
+            provider: typedProvider,
+            apiKey: rawKey,
+            baseUrl: effectiveBaseUrl,
+            bypassCache: Boolean(refresh),
+        });
+
+        const merged = mergeProviderModels(typedProvider, keyDoc?.aiModel, result.ids);
+        res.json({
+            success: true,
+            data: {
+                models: merged,
+                liveCount: result.ids.length,
+                usedLive: !result.error,
+                latencyMs: result.latencyMs,
+                error: result.error || null,
+            },
+        });
+    } catch (error) {
+        next(error);
+    }
+};
+
+/** Test connectivity & auth for an entered or saved provider API key */
+export const testApiKey = async (req: Request, res: Response, next: NextFunction) => {
+    try {
+        if (!hasPermission(req.user, PERMISSIONS.PAGE_SETTINGS)) {
+            return res.status(403).json({ success: false, message: 'Missing permission: page.settings' });
+        }
+        const orgId = requireOrg(req);
+        const { provider, apiKey, keyId, baseUrl } = req.body || {};
+        if (!provider || !Object.keys(PROVIDER_DEFAULTS).includes(provider)) {
+            return res.status(400).json({ success: false, message: 'Invalid provider' });
+        }
+
+        const typedProvider = provider as AIProvider;
+        const orgFilter = orgId ? { organizationId: orgId } : {};
+        let keyDoc = null;
+        if (keyId) keyDoc = await ApiKey.findOne({ keyId, ...orgFilter }).lean();
+        if (!keyDoc) keyDoc = await ApiKey.findOne({ provider: typedProvider, ...orgFilter }).lean();
+
+        const rawKey = typeof apiKey === 'string' && apiKey.trim() && !apiKey.includes('*')
+            ? apiKey.trim()
+            : keyDoc?.apiKey || '';
+        const effectiveBaseUrl = (typeof baseUrl === 'string' && baseUrl.trim())
+            ? baseUrl.trim()
+            : (keyDoc?.baseUrl || PROVIDER_DEFAULTS[typedProvider].baseUrl || null);
+
+        if (!rawKey) {
+            return res.status(400).json({ success: false, message: 'Enter or save an API key first' });
+        }
+
+        const result = await fetchLiveModelIdsForKey({
+            provider: typedProvider,
+            apiKey: rawKey,
+            baseUrl: effectiveBaseUrl,
+            bypassCache: true,
+        });
+
+        if (result.error) {
+            return res.json({
+                success: true,
+                data: {
+                    ok: false,
+                    latencyMs: result.latencyMs,
+                    liveCount: 0,
+                    message: result.error,
+                },
+            });
+        }
+
+        res.json({
+            success: true,
+            data: {
+                ok: true,
+                latencyMs: result.latencyMs,
+                liveCount: result.ids.length,
+                models: mergeProviderModels(typedProvider, keyDoc?.aiModel, result.ids),
+                message: `Connected (${result.latencyMs}ms · ${result.ids.length} models)`,
             },
         });
     } catch (error) {
@@ -255,18 +395,24 @@ export const setPrimaryProvider = async (req: Request, res: Response, next: Next
         }
 
         const orgId = requireOrg(req);
-        const { provider } = req.body || {};
+        const { provider, keyId } = req.body || {};
         if (!provider || !Object.keys(PROVIDER_DEFAULTS).includes(provider)) {
             return res.status(400).json({ success: false, message: 'Invalid provider' });
         }
 
-        const targetKey = await ApiKey.findOne({ organizationId: orgId || undefined, provider });
+        const orgFilter = orgId ? { organizationId: orgId } : {};
+        const targetKey = keyId
+            ? await ApiKey.findOne({ ...orgFilter, keyId })
+            : await ApiKey.findOne({ ...orgFilter, provider });
         if (!targetKey || !targetKey.apiKey) {
             return res.status(400).json({ success: false, message: `No API key configured for provider ${provider}` });
         }
 
-        // Set targetKey as primary in MongoDB
-        await ApiKey.updateMany({ organizationId: orgId || undefined }, { isActive: true });
+        // Persist primary flag without re-enabling disabled keys
+        await ApiKey.updateMany(orgFilter, { $set: { isPrimary: false } });
+        targetKey.isPrimary = true;
+        targetKey.isActive = true;
+        await targetKey.save();
         
         // Sync primary choice to AI backend
         try {

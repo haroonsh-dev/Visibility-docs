@@ -1,3 +1,4 @@
+import fs from 'fs';
 import mongoose from 'mongoose';
 import { z } from 'zod';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
@@ -6,6 +7,12 @@ import { getMcpContext } from './context';
 import Document from '../models/Document';
 import { recordActivity } from '../services/activityLog';
 import { buildDocumentFilter } from '../services/accessScope';
+import {
+    isAiServiceEnabled,
+    resolveDocumentAiOrgId,
+    triggerDocumentReprocess,
+    updateAiDocumentFilePath,
+} from '../services/aiServiceClient';
 import { getAgentFleetSnapshot } from '../services/agentFleetService';
 import { getOrgWorkflowSummary } from '../services/agentWorkflowExecutionService';
 import { chatWithDocuments } from '../controllers/chatController';
@@ -537,14 +544,61 @@ export async function handleExecuteWorkflowDecision(args: {
                 },
             };
         } else if (decision === 'reprocess') {
+            if (!isAiServiceEnabled()) {
+                throw new Error('AI service is disabled — cannot reprocess document');
+            }
+            if (!doc.pythonDocumentId) {
+                throw new Error(
+                    `Document ${doc.documentId} is not linked to the AI service — cannot reprocess`
+                );
+            }
+            if (!doc.storagePath || !fs.existsSync(doc.storagePath)) {
+                throw new Error(
+                    `Original file is missing from storage for document ${doc.documentId} — re-upload to reprocess`
+                );
+            }
+
+            const aiOrgId = resolveDocumentAiOrgId(doc, context.user);
+            try {
+                await updateAiDocumentFilePath({
+                    pythonDocumentId: doc.pythonDocumentId,
+                    organizationId: aiOrgId,
+                    filePath: doc.storagePath,
+                });
+                await triggerDocumentReprocess(doc.pythonDocumentId, aiOrgId);
+            } catch (err: unknown) {
+                const e = err as { message?: string; code?: string };
+                const msg = e?.message || e?.code || String(err) || 'Unknown error';
+                await recordActivity({
+                    actorUserId: context.user.userId,
+                    actorRole: context.user.role,
+                    organizationId: context.organizationId,
+                    action: 'workflow_reprocess',
+                    category: 'document',
+                    outcome: 'failure',
+                    resourceType: 'document',
+                    resourceId: doc.documentId,
+                    metadata: {
+                        source: 'mcp',
+                        decision,
+                        documentId: doc.documentId,
+                        notes: noteContent,
+                        error: msg,
+                    },
+                });
+                throw new Error(`Failed to trigger AI reprocess for ${doc.documentId}: ${msg}`);
+            }
+
             doc.status = 'processing';
+            doc.aiErrorMessage = null;
             doc.metadata = {
                 ...(doc.metadata || {}),
                 workflowExecution: {
                     ...((doc.metadata?.workflowExecution as any) || {}),
                     stage: 'reprocessing',
-                    verdict: 'Reprocessing initiated via MCP',
+                    verdict: 'Reprocessing triggered via MCP',
                     decidedAt: new Date().toISOString(),
+                    decidedBy: context.user.userId,
                 },
             };
         } else if (decision === 'flag') {
@@ -585,6 +639,7 @@ export async function handleExecuteWorkflowDecision(args: {
             documentId: doc.documentId,
             status: doc.status,
             decision,
+            reprocessTriggered: decision === 'reprocess',
             auditLogged: true,
             source: 'mcp',
         };

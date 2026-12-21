@@ -10,6 +10,11 @@ export const INTEGRATION_PROVIDER_IDS = [
     'dynamics365',
     'sap',
     'odoo',
+    'quickbooks',
+    'xero',
+    // E-Signature
+    'docusign',
+    'pandadoc',
     // MES / Quality / Maintenance
     'ignition',
     'mastercontrol',
@@ -38,4 +43,6 @@ export const SECRET_FIELD_KEYS = new Set([
     'ingestBearerToken',
     'ingestBasicPassword',
     'ingestCustomHeaderValue',
+    'accessToken',
+    'webhookSecret',
 ]);

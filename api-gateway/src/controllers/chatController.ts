@@ -24,6 +24,7 @@ import { getCapabilityReply, isCapabilityQuestion } from '../utils/chatCapabilit
 import { recordActivityFromReq } from '../services/activityLog';
 import { DOC_TYPE_TO_AGENT, resolveCanonicalAgent } from '../services/documentStorage';
 import { requireAllowedAgent } from '../services/planService';
+import { runAgentLoop } from '../agentRuntime/runtime';
 import { tryHrDynamicAgent } from '../services/hrIntentRouter';
 import { tryHrChatCommand } from '../services/hrChatActionService';
 import { tryHrExtendedChatCommand } from '../services/hrChatReportService';
@@ -132,6 +133,61 @@ export const chatWithDocuments = async (req: Request, res: Response, next: NextF
 
         const phase3AgentEarly =
             (req.body.phase3_agent || req.body.phase3Agent || '').toString().trim() || undefined;
+        const agentMode = req.body.agentMode === true || req.body.agent_mode === true;
+
+        if (agentMode && !isCapabilityQuestion(message)) {
+            if (req.user.role !== 'superAdmin') {
+                const check = await requireAllowedAgent(req.user, phase3AgentEarly);
+                if (!check.ok) {
+                    return res.status(403).json({
+                        success: false,
+                        code: check.code,
+                        message: check.message,
+                        data: { allowedAgents: check.entitlement.agentIds },
+                    });
+                }
+            }
+            const preferredProvider =
+                (req.body.provider || req.body.modelProvider || '').toString().trim() || null;
+            const preferredModel =
+                (req.body.model || req.body.aiModel || '').toString().trim() || null;
+            try {
+                const result = await runAgentLoop({
+                    user: req.user,
+                    agentId: phase3AgentEarly || 'other_agent',
+                    message,
+                    sessionId: sessionId || null,
+                    documentIds: documentIds.length ? documentIds : undefined,
+                    preferredProvider,
+                    preferredModel,
+                });
+                return res.json({
+                    success: true,
+                    data: {
+                        reply: result.reply,
+                        citations: result.citations,
+                        sessionId,
+                        chatScope,
+                        model: result.model || 'agent-runtime',
+                        provider: result.provider,
+                        agentId: result.agentId,
+                        runId: result.runId,
+                        runStatus: result.status,
+                        steps: result.steps,
+                        pendingApprovals: result.pendingApprovals,
+                    },
+                });
+            } catch (agentErr: any) {
+                if (agentErr?.statusCode) {
+                    return res.status(agentErr.statusCode).json({
+                        success: false,
+                        code: agentErr.code,
+                        message: agentErr.message,
+                    });
+                }
+                throw agentErr;
+            }
+        }
 
         if (isCapabilityQuestion(message)) {
             return res.json({
