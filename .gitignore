@@ -36,3 +36,7 @@ _diff_app_*.txt
 *.tsbuildinfo
 ai-backend/test_results.txt
 .pytest_cache/
+
+# Google Ads API local credentials — do not commit
+google-ads.yaml
+**/google-ads.yaml

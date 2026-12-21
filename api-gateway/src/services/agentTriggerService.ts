@@ -120,6 +120,20 @@ export const STARTER_TRIGGER_TEMPLATES = [
             'List open Stripe invoices, look up matching HubSpot contacts, and summarize accounts that need payment follow-up.',
         shadowMode: true,
     },
+    {
+        id: 'google_ads_wasted_spend_weekly',
+        name: 'Weekly Google Ads Performance & Wasted-Spend Audit',
+        description: 'Analyzes spend, conversions, CPA, ROAS, and zero-conversion search terms across Google Ads (read-only).',
+        agentId: 'marketing_agent',
+        triggerType: 'schedule' as const,
+        schedule: 'weekly' as const,
+        runAtUtc: '08:30',
+        dayOfWeek: 1,
+        documentClassifications: [],
+        goalPrompt:
+            'List accessible Google Ads accounts, fetch the LAST_7_DAYS account summary, campaign performance, and wasted-spend search terms with 0 conversions. Produce a crisp executive audit with recommended negative keywords and budget shifts.',
+        shadowMode: true,
+    },
 ];
 
 function parseHourMinute(runAtUtc?: string): { hour: number; minute: number } {

@@ -23,6 +23,7 @@ export const NANGO_PROVIDER_KEY_MAP: Record<string, string> = {
     docusign: 'docusign',
     pandadoc: 'pandadoc',
     hubspot: 'hubspot',
+    google_ads: 'google-ads',
     notion: 'notion',
     google_drive: 'google-drive',
     email_inbox: 'google-mail',

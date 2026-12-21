@@ -3,6 +3,7 @@ import mongoose, { Document, Schema } from 'mongoose';
 export type OAuthFamily =
     | 'slack'
     | 'google'
+    | 'google_ads'
     | 'microsoft'
     | 'quickbooks'
     | 'xero'
@@ -31,7 +32,7 @@ const OAuthStateSchema = new Schema<IOAuthState>({
     providerId: { type: String, required: true },
     oauthFamily: {
         type: String,
-        enum: ['slack', 'google', 'microsoft', 'quickbooks', 'xero', 'docusign', 'pandadoc', 'hubspot', 'notion'],
+        enum: ['slack', 'google', 'google_ads', 'microsoft', 'quickbooks', 'xero', 'docusign', 'pandadoc', 'hubspot', 'notion'],
         required: true,
     },
     connectionId: { type: String, default: null },

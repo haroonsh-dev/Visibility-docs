@@ -15,8 +15,9 @@ export const INTEGRATION_PROVIDER_IDS = [
     // E-Signature
     'docusign',
     'pandadoc',
-    // CRM / Payments / Knowledge
+    // CRM / Payments / Ads / Knowledge
     'hubspot',
+    'google_ads',
     'stripe',
     'notion',
     // MES / Quality / Maintenance
@@ -49,5 +50,6 @@ export const SECRET_FIELD_KEYS = new Set([
     'ingestBasicPassword',
     'ingestCustomHeaderValue',
     'accessToken',
+    'developerToken',
     'webhookSecret',
 ]);

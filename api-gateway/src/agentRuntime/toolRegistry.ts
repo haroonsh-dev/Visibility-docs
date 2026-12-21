@@ -66,6 +66,14 @@ import {
     stripeSendInvoice,
 } from '../services/stripeService';
 import { notionCreatePage, notionSearchPages } from '../services/notionService';
+import {
+    ALLOWED_DATE_RANGES,
+    googleAdsGetAccountSummary,
+    googleAdsGetCampaignPerformance,
+    googleAdsGetDailyTrend,
+    googleAdsGetWastedSpend,
+    googleAdsListAccounts,
+} from '../services/googleAdsService';
 import { saveRedlineDocxFile } from '../services/docxRedlineService';
 import {
     checkCalendarAvailability,
@@ -1825,6 +1833,144 @@ export const AGENT_TOOL_REGISTRY: ToolDefinition[] = [
             return {
                 summary: `Sent campaign email "${args.subject}" to ${args.to.length} recipient(s).`,
                 data: { sentCount: args.to.length, subject: args.subject, recipients: args.to },
+            };
+        },
+    }),
+
+    // =========================================================================
+    // Google Ads API v26 — Read-Only Analysis Tools (Tier-1 ONLY)
+    // =========================================================================
+    defineTool({
+        name: 'google_ads.list_accounts',
+        description: 'List accessible Google Ads customer IDs (and manager/MCC sub-accounts when loginCustomerId is set). Call this first if customerId is unknown. Strictly read-only.',
+        agentIds: ['marketing_agent', 'finance_agent'],
+        riskTier: 'read',
+        requiredPermission: PERMISSIONS.PAGE_INTEGRATIONS,
+        schema: z.object({
+            connectionId: z.string().optional(),
+        }),
+        preview: () => ({
+            title: 'List accessible Google Ads accounts',
+            summary: { readOnly: true },
+        }),
+        execute: async (args, ctx): Promise<ToolExecutionOutput> => {
+            const conn = await resolveProviderConn(ctx.organizationId, 'google_ads', args.connectionId);
+            const res = await googleAdsListAccounts(conn);
+            return {
+                summary: `Found ${res.accounts.length} accessible Google Ads account(s) (API ${res.apiVersion}).`,
+                data: res,
+            };
+        },
+    }),
+
+    defineTool({
+        name: 'google_ads.get_account_summary',
+        description: 'Fetch Google Ads account KPIs: spend, impressions, clicks, CTR%, avg CPC, conversions, conversion value, CPA, and ROAS for a preset or custom date range. Strictly read-only.',
+        agentIds: ['marketing_agent', 'finance_agent'],
+        riskTier: 'read',
+        requiredPermission: PERMISSIONS.PAGE_INTEGRATIONS,
+        schema: z.object({
+            customerId: z.string().optional(),
+            dateRange: z.enum(ALLOWED_DATE_RANGES).optional(),
+            startDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+            endDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+            connectionId: z.string().optional(),
+        }),
+        preview: (args) => ({
+            title: `Google Ads account summary (${args.startDate && args.endDate ? `${args.startDate}..${args.endDate}` : args.dateRange || 'LAST_30_DAYS'})`,
+            summary: { customerId: args.customerId || 'default', dateRange: args.dateRange || 'LAST_30_DAYS' },
+        }),
+        execute: async (args, ctx): Promise<ToolExecutionOutput> => {
+            const conn = await resolveProviderConn(ctx.organizationId, 'google_ads', args.connectionId);
+            const res = await googleAdsGetAccountSummary(conn, args);
+            return {
+                summary: `Google Ads ${res.customerId} (${res.dateRange}): spend ${res.spend} ${res.currencyCode || ''}, ${res.clicks} clicks, ${res.conversions} conversions, CPA ${res.cpa ?? 'n/a'}, ROAS ${res.roas ?? 'n/a'}.`,
+                data: res,
+            };
+        },
+    }),
+
+    defineTool({
+        name: 'google_ads.get_campaign_performance',
+        description: 'Fetch campaign-by-campaign Google Ads performance (status, channel, daily budget, spend, clicks, CTR%, CPC, conversions, CPA, ROAS) ordered by spend descending. Strictly read-only.',
+        agentIds: ['marketing_agent', 'finance_agent'],
+        riskTier: 'read',
+        requiredPermission: PERMISSIONS.PAGE_INTEGRATIONS,
+        schema: z.object({
+            customerId: z.string().optional(),
+            dateRange: z.enum(ALLOWED_DATE_RANGES).optional(),
+            startDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+            endDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+            limit: z.number().int().min(1).max(100).optional(),
+            includeRemoved: z.boolean().optional(),
+            connectionId: z.string().optional(),
+        }),
+        preview: (args) => ({
+            title: `Google Ads campaign performance (${args.dateRange || 'LAST_30_DAYS'})`,
+            summary: { customerId: args.customerId || 'default', limit: args.limit ?? 25 },
+        }),
+        execute: async (args, ctx): Promise<ToolExecutionOutput> => {
+            const conn = await resolveProviderConn(ctx.organizationId, 'google_ads', args.connectionId);
+            const res = await googleAdsGetCampaignPerformance(conn, args);
+            return {
+                summary: `Retrieved ${res.campaigns.length} Google Ads campaign(s) for ${res.customerId} (${res.dateRange}).`,
+                data: res,
+            };
+        },
+    }),
+
+    defineTool({
+        name: 'google_ads.get_wasted_spend',
+        description: 'Find top-spending Google Ads search terms and keywords with zero conversions (wasted spend audit for negative-keyword recommendations). Strictly read-only.',
+        agentIds: ['marketing_agent'],
+        riskTier: 'read',
+        requiredPermission: PERMISSIONS.PAGE_INTEGRATIONS,
+        schema: z.object({
+            customerId: z.string().optional(),
+            dateRange: z.enum(ALLOWED_DATE_RANGES).optional(),
+            startDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+            endDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+            minSpend: z.number().min(0).optional(),
+            limit: z.number().int().min(1).max(50).optional(),
+            connectionId: z.string().optional(),
+        }),
+        preview: (args) => ({
+            title: `Google Ads wasted-spend audit (${args.dateRange || 'LAST_30_DAYS'})`,
+            summary: { customerId: args.customerId || 'default', minSpend: args.minSpend ?? 0 },
+        }),
+        execute: async (args, ctx): Promise<ToolExecutionOutput> => {
+            const conn = await resolveProviderConn(ctx.organizationId, 'google_ads', args.connectionId);
+            const res = await googleAdsGetWastedSpend(conn, args);
+            return {
+                summary: `Found ${res.searchTerms.length} zero-conversion search term(s) (${res.totalWastedSpend} spent) and ${res.keywords.length} zero-conversion keyword(s) for ${res.customerId}.`,
+                data: res,
+            };
+        },
+    }),
+
+    defineTool({
+        name: 'google_ads.get_daily_trend',
+        description: 'Fetch daily Google Ads time series (date, spend, impressions, clicks, conversions, conversionValue, CPA, ROAS) for trend analysis and charts. Strictly read-only.',
+        agentIds: ['marketing_agent', 'finance_agent'],
+        riskTier: 'read',
+        requiredPermission: PERMISSIONS.PAGE_INTEGRATIONS,
+        schema: z.object({
+            customerId: z.string().optional(),
+            dateRange: z.enum(ALLOWED_DATE_RANGES).optional(),
+            startDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+            endDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+            connectionId: z.string().optional(),
+        }),
+        preview: (args) => ({
+            title: `Google Ads daily trend (${args.dateRange || 'LAST_30_DAYS'})`,
+            summary: { customerId: args.customerId || 'default', dateRange: args.dateRange || 'LAST_30_DAYS' },
+        }),
+        execute: async (args, ctx): Promise<ToolExecutionOutput> => {
+            const conn = await resolveProviderConn(ctx.organizationId, 'google_ads', args.connectionId);
+            const res = await googleAdsGetDailyTrend(conn, args);
+            return {
+                summary: `Retrieved ${res.series.length} daily Google Ads data point(s) for ${res.customerId} (${res.dateRange}).`,
+                data: res,
             };
         },
     }),

@@ -1,6 +1,7 @@
 import axios from 'axios';
 import type { IIntegrationConnection } from '../models/IntegrationConnection';
 import { hubspotTestConnection } from './hubspotService';
+import { googleAdsTestConnection } from './googleAdsService';
 import { stripeTestConnection } from './stripeService';
 import { notionTestConnection } from './notionService';
 
@@ -262,6 +263,8 @@ export async function testRemoteProviderConnection(conn: IIntegrationConnection)
             return testPandaDocConnection(conn);
         case 'hubspot':
             return hubspotTestConnection(conn);
+        case 'google_ads':
+            return googleAdsTestConnection(conn);
         case 'stripe':
             return stripeTestConnection(conn);
         case 'notion':

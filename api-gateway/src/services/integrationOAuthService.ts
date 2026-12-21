@@ -21,6 +21,8 @@ export type OAuthFamilySpec = {
     displayName: string;
     clientIdEnv: string;
     clientSecretEnv: string;
+    fallbackClientIdEnv?: string;
+    fallbackClientSecretEnv?: string;
     authorizeUrl: string;
     tokenUrl: string;
     scopes: string[];
@@ -43,6 +45,7 @@ export const PROVIDER_TO_OAUTH_FAMILY: Record<string, OAuthFamily> = {
     docusign: 'docusign',
     pandadoc: 'pandadoc',
     hubspot: 'hubspot',
+    google_ads: 'google_ads',
     notion: 'notion',
 };
 
@@ -105,6 +108,28 @@ export function getOAuthFamilySpec(family: OAuthFamily): OAuthFamilySpec {
                 },
                 setupPortalUrl: 'https://console.cloud.google.com/apis/credentials',
                 appUrl: 'https://drive.google.com',
+            };
+        case 'google_ads':
+            return {
+                family: 'google_ads',
+                displayName: 'Google Ads',
+                clientIdEnv: 'GOOGLE_ADS_CLIENT_ID',
+                clientSecretEnv: 'GOOGLE_ADS_CLIENT_SECRET',
+                fallbackClientIdEnv: 'GOOGLE_CLIENT_ID',
+                fallbackClientSecretEnv: 'GOOGLE_CLIENT_SECRET',
+                authorizeUrl: process.env.GOOGLE_OAUTH_AUTHORIZE_URL || 'https://accounts.google.com/o/oauth2/v2/auth',
+                tokenUrl: process.env.GOOGLE_OAUTH_TOKEN_URL || 'https://oauth2.googleapis.com/token',
+                scopes: ['openid', 'email', 'https://www.googleapis.com/auth/adwords'],
+                scopeSeparator: ' ',
+                usesPkce: true,
+                usesBasicTokenAuth: false,
+                extraAuthorizeParams: {
+                    access_type: 'offline',
+                    prompt: 'consent',
+                    include_granted_scopes: 'true',
+                },
+                setupPortalUrl: 'https://ads.google.com/aw/apicenter',
+                appUrl: 'https://ads.google.com',
             };
         case 'microsoft':
             return {
@@ -277,8 +302,16 @@ function readOAuthClientCreds(spec: OAuthFamilySpec): {
     clientSecret: string;
     missingEnvVars: string[];
 } {
-    const clientId = String(process.env[spec.clientIdEnv] || '').trim();
-    const clientSecret = String(process.env[spec.clientSecretEnv] || '').trim();
+    let clientId = String(process.env[spec.clientIdEnv] || '').trim();
+    let clientSecret = String(process.env[spec.clientSecretEnv] || '').trim();
+    if ((!clientId || !clientSecret) && spec.fallbackClientIdEnv && spec.fallbackClientSecretEnv) {
+        const fbId = String(process.env[spec.fallbackClientIdEnv] || '').trim();
+        const fbSecret = String(process.env[spec.fallbackClientSecretEnv] || '').trim();
+        if (fbId && fbSecret) {
+            clientId = clientId || fbId;
+            clientSecret = clientSecret || fbSecret;
+        }
+    }
     const missingEnvVars: string[] = [];
     if (!clientId) missingEnvVars.push(spec.clientIdEnv);
     if (!clientSecret) missingEnvVars.push(spec.clientSecretEnv);
@@ -529,7 +562,7 @@ async function enrichProviderMetadata(params: {
             if (primary?.base_uri) config.baseUrl = `${String(primary.base_uri).replace(/\/$/, '')}/restapi`;
             if (primary?.account_name) labelSuffix = String(primary.account_name);
             else if (data.email) labelSuffix = String(data.email);
-        } else if (params.family === 'google') {
+        } else if (params.family === 'google' || params.family === 'google_ads') {
             const userinfoUrl = process.env.GOOGLE_USERINFO_URL || 'https://www.googleapis.com/oauth2/v3/userinfo';
             const res = await axios.get(userinfoUrl, {
                 headers: { Authorization: `Bearer ${params.accessToken}` },

@@ -50,6 +50,7 @@ export const PROVIDER_CAPABILITIES: Record<IntegrationProviderId, IntegrationPro
     docusign: { ...DEFAULT, remoteTest: true, middlewarePush: false, erpWriteBack: false },
     pandadoc: { ...DEFAULT, remoteTest: true, middlewarePush: false, erpWriteBack: false },
     hubspot: { ...DEFAULT, remoteTest: true, middlewarePush: false, erpWriteBack: false },
+    google_ads: { ...DEFAULT, remoteTest: true, middlewarePush: false, erpWriteBack: false },
     stripe: { ...DEFAULT, remoteTest: true, middlewarePush: false, erpWriteBack: false },
     notion: { ...DEFAULT, remoteTest: true, middlewarePush: false, erpWriteBack: false },
     ignition: { ...DEFAULT, remoteTest: false },

@@ -42,6 +42,7 @@ export const PROVIDER_CAPABILITIES: Record<string, IntegrationProviderCapabiliti
     docusign: { ...DEFAULT, remoteTest: true, middlewarePush: false },
     pandadoc: { ...DEFAULT, remoteTest: true, middlewarePush: false },
     hubspot: { ...DEFAULT, remoteTest: true, middlewarePush: false },
+    google_ads: { ...DEFAULT, remoteTest: true, middlewarePush: false },
     stripe: { ...DEFAULT, remoteTest: true, middlewarePush: false },
     notion: { ...DEFAULT, remoteTest: true, middlewarePush: false },
     ignition: { ...DEFAULT },

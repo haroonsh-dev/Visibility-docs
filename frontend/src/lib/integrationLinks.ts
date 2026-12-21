@@ -3,6 +3,7 @@ import { apiRequest } from "@/lib/apiClient";
 export type OAuthFamily =
     | "slack"
     | "google"
+    | "google_ads"
     | "microsoft"
     | "quickbooks"
     | "xero"
@@ -163,6 +164,20 @@ export const INTEGRATION_LINKS: Record<string, IntegrationLinkMeta> = {
         errorHelpUrl: "https://developers.hubspot.com/docs/api/crm/contacts",
         errorHelpLabel: "Check HubSpot CRM API docs",
         oauthSupported: true,
+    },
+    google_ads: {
+        setupUrl: "https://ads.google.com/aw/apicenter",
+        setupLabel: "Open Google Ads API Center",
+        appUrl: "https://ads.google.com",
+        appLabel: "Open Google Ads",
+        docsHint: "Enable Google Ads API in Cloud Console and add the OAuth Callback URL below. Publish consent screen to Production so refresh tokens don't expire in 7 days.",
+        errorHelpUrl: "https://developers.google.com/google-ads/api/docs/start",
+        errorHelpLabel: "Check Google Ads API docs",
+        oauthSupported: true,
+        extraLinks: [
+            { label: "Google Cloud OAuth", url: "https://console.cloud.google.com/apis/credentials" },
+            { label: "Enable Google Ads API", url: "https://console.cloud.google.com/apis/library/googleads.googleapis.com" },
+        ],
     },
     stripe: {
         setupUrl: "https://dashboard.stripe.com/test/apikeys",

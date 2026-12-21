@@ -26,6 +26,7 @@ import { recordActivityFromReq } from '../services/activityLog';
 import { DOC_TYPE_TO_AGENT, resolveCanonicalAgent } from '../services/documentStorage';
 import { requireAllowedAgent } from '../services/planService';
 import { runAgentLoop } from '../agentRuntime/runtime';
+import { extractVisualsFromSteps } from '../services/agentStepVisuals';
 import { tryHrDynamicAgent } from '../services/hrIntentRouter';
 import { tryHrChatCommand } from '../services/hrChatActionService';
 import { tryHrExtendedChatCommand } from '../services/hrChatReportService';
@@ -162,11 +163,13 @@ export const chatWithDocuments = async (req: Request, res: Response, next: NextF
                     preferredProvider,
                     preferredModel,
                 });
+                const visuals = extractVisualsFromSteps(result.agentId, result.steps);
                 return res.json({
                     success: true,
                     data: {
                         reply: result.reply,
                         citations: result.citations,
+                        visuals,
                         sessionId,
                         chatScope,
                         model: result.model || 'agent-runtime',
