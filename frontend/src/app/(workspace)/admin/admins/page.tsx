@@ -103,20 +103,15 @@ const AI_PROVIDERS: { id: AIProvider; label: string; placeholder: string; prefix
     { id: "custom", label: "Custom", placeholder: "Enter API key..." },
 ];
 
+import AIModelSelect from "@/components/AIModelSelect";
+import { AI_MODEL_CATALOG, DEFAULT_PROVIDER_MODELS } from "@/lib/aiModels";
+
 const PROVIDER_LABELS: Record<string, string> = {
     openai: "OpenAI",
     groq: "Groq",
     gemini: "Gemini",
     anthropic: "Claude",
     custom: "Custom",
-};
-
-const DEFAULT_PROVIDER_MODELS: Record<AIProvider, string> = {
-    openai: "gpt-4o",
-    groq: "llama-3.3-70b-versatile",
-    gemini: "gemini-2.0-flash",
-    anthropic: "claude-3-5-sonnet-20241022",
-    custom: "",
 };
 
 type OrganizationInfo = {
@@ -181,7 +176,7 @@ const EMPTY_CREATE_FORM: AdminFormState = {
     apiKey: "",
     providerName: "",
     baseUrl: "",
-    model: "gpt-4o",
+    model: DEFAULT_PROVIDER_MODELS.openai,
     agentIds: [...ALL_AGENT_IDS],
 };
 
@@ -1253,10 +1248,11 @@ function AdminsContent() {
                                             </div>
                                             <div className="space-y-1.5">
                                                 <label className={labelClass}>Model Name</label>
-                                                <input
-                                                    type="text"
+                                                <AIModelSelect
+                                                    provider={createForm.aiProvider}
                                                     value={createForm.model || ""}
-                                                    onChange={(e) => setCreateForm({ ...createForm, model: e.target.value })}
+                                                    onChange={(val) => setCreateForm({ ...createForm, model: val })}
+                                                    catalog={AI_MODEL_CATALOG}
                                                     className={fieldClass}
                                                     placeholder={DEFAULT_PROVIDER_MODELS[createForm.aiProvider] ? `e.g. ${DEFAULT_PROVIDER_MODELS[createForm.aiProvider]}` : "e.g. deepseek-chat"}
                                                 />
@@ -1567,10 +1563,11 @@ function AdminsContent() {
                                             </div>
                                             <div className="space-y-1.5">
                                                 <label className={labelClass}>Model Name</label>
-                                                <input
-                                                    type="text"
+                                                <AIModelSelect
+                                                    provider={editForm.aiProvider}
                                                     value={editForm.model || ""}
-                                                    onChange={(e) => setEditForm({ ...editForm, model: e.target.value })}
+                                                    onChange={(val) => setEditForm({ ...editForm, model: val })}
+                                                    catalog={AI_MODEL_CATALOG}
                                                     className={fieldClass}
                                                     placeholder={DEFAULT_PROVIDER_MODELS[editForm.aiProvider] ? `e.g. ${DEFAULT_PROVIDER_MODELS[editForm.aiProvider]}` : "e.g. deepseek-chat"}
                                                 />
@@ -1810,10 +1807,11 @@ function AdminsContent() {
                                     </div>
                                     <div className="space-y-1.5">
                                         <label className={labelClass}>Model Name</label>
-                                        <input
-                                            type="text"
+                                        <AIModelSelect
+                                            provider={aiProviderInput}
                                             value={aiModelInput}
-                                            onChange={(e) => setAiModelInput(e.target.value)}
+                                            onChange={setAiModelInput}
+                                            catalog={AI_MODEL_CATALOG}
                                             className={fieldClass}
                                             placeholder={DEFAULT_PROVIDER_MODELS[aiProviderInput] ? `e.g. ${DEFAULT_PROVIDER_MODELS[aiProviderInput]}` : "e.g. deepseek-chat"}
                                         />

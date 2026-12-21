@@ -7,6 +7,7 @@ export type IntegrationProviderCapabilities = {
     recordIngest: boolean;
     remoteTest: boolean;
     middlewarePush: boolean;
+    erpWriteBack: boolean;
 };
 
 const DEFAULT: IntegrationProviderCapabilities = {
@@ -16,6 +17,7 @@ const DEFAULT: IntegrationProviderCapabilities = {
     recordIngest: true,
     remoteTest: false,
     middlewarePush: true,
+    erpWriteBack: false,
 };
 
 export const PROVIDER_CAPABILITIES: Record<string, IntegrationProviderCapabilities> = {
@@ -26,14 +28,19 @@ export const PROVIDER_CAPABILITIES: Record<string, IntegrationProviderCapabiliti
         recordIngest: true,
         remoteTest: true,
         middlewarePush: false,
+        erpWriteBack: false,
     },
     sharepoint: { ...DEFAULT },
     onedrive: { ...DEFAULT },
     shared_folder_sftp: { ...DEFAULT },
     email_inbox: { ...DEFAULT },
-    dynamics365: { ...DEFAULT, remoteTest: true },
-    sap: { ...DEFAULT, remoteTest: true },
-    odoo: { ...DEFAULT, remoteTest: true },
+    dynamics365: { ...DEFAULT, remoteTest: true, erpWriteBack: true },
+    sap: { ...DEFAULT, remoteTest: true, erpWriteBack: true },
+    odoo: { ...DEFAULT, remoteTest: true, erpWriteBack: true },
+    quickbooks: { ...DEFAULT, remoteTest: true, erpWriteBack: true },
+    xero: { ...DEFAULT, remoteTest: true, erpWriteBack: true },
+    docusign: { ...DEFAULT, remoteTest: true, middlewarePush: false },
+    pandadoc: { ...DEFAULT, remoteTest: true, middlewarePush: false },
     ignition: { ...DEFAULT },
     mastercontrol: { ...DEFAULT },
     fiix_upkeep: { ...DEFAULT },
@@ -44,6 +51,7 @@ export const PROVIDER_CAPABILITIES: Record<string, IntegrationProviderCapabiliti
         recordIngest: true,
         remoteTest: true,
         middlewarePush: false,
+        erpWriteBack: false,
     },
     slack: {
         pullSchedule: true,
@@ -52,6 +60,7 @@ export const PROVIDER_CAPABILITIES: Record<string, IntegrationProviderCapabiliti
         recordIngest: true,
         remoteTest: true,
         middlewarePush: false,
+        erpWriteBack: false,
     },
     custom_webhook: {
         pullSchedule: false,
@@ -60,6 +69,7 @@ export const PROVIDER_CAPABILITIES: Record<string, IntegrationProviderCapabiliti
         recordIngest: true,
         remoteTest: false,
         middlewarePush: false,
+        erpWriteBack: false,
     },
     sql_csv_drop: { ...DEFAULT },
 };
@@ -77,5 +87,11 @@ export const SCHEDULE_FIELD_KEYS = new Set([
 ]);
 
 export function isErpProvider(providerId: string): boolean {
-    return providerId === "sap" || providerId === "dynamics365" || providerId === "odoo";
+    return (
+        providerId === "sap" ||
+        providerId === "dynamics365" ||
+        providerId === "odoo" ||
+        providerId === "quickbooks" ||
+        providerId === "xero"
+    );
 }

@@ -2,16 +2,40 @@
 
 import React, { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useState } from "react";
 import Link from "next/link";
-import { ExternalLink, Loader2, RotateCcw, Sparkles } from "lucide-react";
+import { ExternalLink, Loader2, RotateCcw, Sparkles, Zap } from "lucide-react";
 import WorkspaceChatMarkdown from "@/components/WorkspaceChatMarkdown";
 import ChatComposer from "@/components/ChatComposer";
+import AgentApprovalCard from "@/components/AgentApprovalCard";
+import AgentStepTrace from "@/components/AgentStepTrace";
+import UnifiedModelCombobox, { type ComboboxModelItem } from "@/components/UnifiedModelCombobox";
+import {
+    fetchAgentProvidersWithCatalog,
+    type AgentProviderOption,
+    type AgentStepTraceItem,
+    type PendingApprovalItem,
+} from "@/lib/agentRuns";
+import {
+    AI_MODEL_CATALOG,
+    PROVIDER_GROUP_LABELS,
+    type AIModelOption,
+    type AIProvider,
+} from "@/lib/aiModels";
 import type { AnalyticsAgentId } from "@/lib/documentAgents";
 import { agentChatPath } from "@/lib/documentAgents";
 import { AGENT_QUICK_ASKS } from "@/lib/agentWorkspace";
 import { apiRequest } from "@/lib/apiClient";
 import { cn } from "@/lib/utils";
 
-type ChatMsg = { id: string; role: "user" | "assistant"; content: string };
+type ChatMsg = {
+    id: string;
+    role: "user" | "assistant";
+    content: string;
+    runId?: string;
+    provider?: string | null;
+    model?: string | null;
+    steps?: AgentStepTraceItem[];
+    pendingApprovals?: PendingApprovalItem[];
+};
 
 type StoredSession = { sessionId: string | null; messages: ChatMsg[] };
 
@@ -48,8 +72,30 @@ export default forwardRef<AgentWorkspaceChatRailHandle, Props>(function AgentWor
     const [sending, setSending] = useState(false);
     const [sessionId, setSessionId] = useState<string | null>(null);
     const [hydrated, setHydrated] = useState(false);
+    const [agentMode, setAgentMode] = useState(false);
+    const [providers, setProviders] = useState<AgentProviderOption[]>([]);
+    const [modelCatalog, setModelCatalog] = useState<Record<AIProvider, AIModelOption[]>>(AI_MODEL_CATALOG);
+    const [selectedProvider, setSelectedProvider] = useState<string>("");
     const scrollRef = useRef<HTMLDivElement>(null);
     const abortRef = useRef<AbortController | null>(null);
+
+    useEffect(() => {
+        if (!agentMode) return;
+        let cancelled = false;
+        void fetchAgentProvidersWithCatalog()
+            .then(({ providers: rows, modelCatalog: catalog }) => {
+                if (!cancelled) {
+                    setProviders(rows);
+                    if (catalog) setModelCatalog(catalog);
+                }
+            })
+            .catch(() => {
+                if (!cancelled) setProviders([]);
+            });
+        return () => {
+            cancelled = true;
+        };
+    }, [agentMode]);
 
     useEffect(() => {
         try {
@@ -87,6 +133,14 @@ export default forwardRef<AgentWorkspaceChatRailHandle, Props>(function AgentWor
                     phase3Agent: agentId,
                 };
                 if (sessionId) body.sessionId = sessionId;
+                if (agentMode) {
+                    body.agentMode = true;
+                    if (selectedProvider) {
+                        const [prov, mod] = selectedProvider.split("::");
+                        if (prov) body.provider = prov;
+                        if (mod) body.model = mod;
+                    }
+                }
                 const data = await apiRequest("/docs/chat", {
                     method: "POST",
                     body: JSON.stringify(body),
@@ -96,11 +150,23 @@ export default forwardRef<AgentWorkspaceChatRailHandle, Props>(function AgentWor
                 const reply = String(data?.data?.reply || "No response.");
                 setMessages((m) => [
                     ...m,
-                    { id: `a-${Date.now()}`, role: "assistant", content: reply },
+                    {
+                        id: `a-${Date.now()}`,
+                        role: "assistant",
+                        content: reply,
+                        runId: data?.data?.runId,
+                        provider: data?.data?.provider || null,
+                        model: data?.data?.model || null,
+                        steps: Array.isArray(data?.data?.steps) ? data.data.steps : undefined,
+                        pendingApprovals: Array.isArray(data?.data?.pendingApprovals)
+                            ? data.data.pendingApprovals
+                            : undefined,
+                    },
                 ]);
                 const shouldRefreshAnalytics =
                     data?.data?.model === "agent-analytics" ||
                     (Array.isArray(data?.data?.visuals) && data.data.visuals.length > 0) ||
+                    (agentMode && Array.isArray(data?.data?.steps) && data.data.steps.length > 0) ||
                     (agentId === "hr_agent" &&
                         /\b(cv|resume|shortlist|rank|score|candidate|reprocess)/i.test(
                             `${trimmed} ${reply}`
@@ -110,12 +176,13 @@ export default forwardRef<AgentWorkspaceChatRailHandle, Props>(function AgentWor
                 }
             } catch (e: unknown) {
                 if (e instanceof Error && e.name === "AbortError") return;
+                const msg = e instanceof Error && e.message ? e.message : "Something went wrong. Try again or open full chat.";
                 setMessages((m) => [
                     ...m,
                     {
                         id: `e-${Date.now()}`,
                         role: "assistant",
-                        content: "Something went wrong. Try again or open full chat.",
+                        content: msg,
                     },
                 ]);
             } finally {
@@ -125,7 +192,7 @@ export default forwardRef<AgentWorkspaceChatRailHandle, Props>(function AgentWor
                 });
             }
         },
-        [agentId, sending, sessionId, onAnalyticsReply]
+        [agentId, sending, sessionId, onAnalyticsReply, agentMode, selectedProvider]
     );
 
     useImperativeHandle(ref, () => ({ sendPrompt: send }), [send]);
@@ -143,36 +210,124 @@ export default forwardRef<AgentWorkspaceChatRailHandle, Props>(function AgentWor
     return (
         <div
             className={cn(
-                "flex flex-col h-full min-h-0 rounded-2xl border border-border overflow-hidden bg-surface/80 backdrop-blur-sm",
+                "flex flex-col h-full min-h-0 rounded-2xl border border-border bg-surface/80 backdrop-blur-sm",
                 className
             )}
         >
-            <div className="shrink-0 px-3 py-2 border-b border-border flex items-center justify-between gap-2">
-                <div className="flex items-center gap-2 min-w-0">
-                    <Sparkles size={16} style={{ color: accent }} />
-                    <div className="min-w-0">
-                        <p className="text-xs font-bold text-foreground">Ask {shortName}</p>
-                        <p className="text-[10px] text-foreground-muted truncate">Portfolio scope · session saved</p>
+            <div className="shrink-0 px-3 py-2 border-b border-border rounded-t-2xl space-y-1.5">
+                <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 min-w-0">
+                        <Sparkles size={16} style={{ color: accent }} />
+                        <div className="min-w-0">
+                            <p className="text-xs font-bold text-foreground">Ask {shortName}</p>
+                            <p className="text-[10px] text-foreground-muted truncate">
+                                {agentMode ? "Tools + approvals" : "Portfolio scope · session saved"}
+                            </p>
+                        </div>
                     </div>
-                </div>
-                <div className="flex items-center gap-2 shrink-0">
-                    {messages.length > 0 && (
+                    <div className="flex items-center gap-1.5 shrink-0">
                         <button
                             type="button"
-                            onClick={clearChat}
-                            className="p-1.5 rounded-lg text-foreground-muted hover:text-foreground hover:bg-surface-2"
-                            title="Clear chat"
+                            onClick={() => setAgentMode((v) => !v)}
+                            aria-pressed={agentMode}
+                            title="Toggle multi-step Action Agent mode"
+                            className={cn(
+                                "inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-[10px] font-semibold transition-colors",
+                                agentMode
+                                    ? "border-amber-500/40 bg-amber-500/12 text-amber-800 dark:text-amber-300"
+                                    : "border-border bg-background/60 text-foreground-muted hover:text-foreground"
+                            )}
                         >
-                            <RotateCcw size={13} />
+                            <Zap size={11} />
+                            Action
                         </button>
-                    )}
-                    <Link
-                        href={sessionId ? `/chat?agent=${agentId}&session=${sessionId}` : agentChatPath(agentId)}
-                        className="text-[10px] font-medium text-accent hover:underline inline-flex items-center gap-0.5"
-                    >
-                        Full chat <ExternalLink size={10} />
-                    </Link>
+                        {messages.length > 0 && (
+                            <button
+                                type="button"
+                                onClick={clearChat}
+                                className="p-1.5 rounded-lg text-foreground-muted hover:text-foreground hover:bg-surface-2"
+                                title="Clear chat"
+                            >
+                                <RotateCcw size={13} />
+                            </button>
+                        )}
+                        <Link
+                            href={sessionId ? `/chat?agent=${agentId}&session=${sessionId}` : agentChatPath(agentId)}
+                            className="text-[10px] font-medium text-accent hover:underline inline-flex items-center gap-0.5"
+                        >
+                            Full <ExternalLink size={10} />
+                        </Link>
+                    </div>
                 </div>
+                {agentMode && (
+                    <div className="flex items-center gap-2 text-[10px]">
+                        <label htmlFor={`provider-${agentId}`} className="text-foreground-muted shrink-0">
+                            Model:
+                        </label>
+                        <UnifiedModelCombobox
+                            id={`provider-${agentId}`}
+                            mode="all"
+                            value={selectedProvider}
+                            onChange={setSelectedProvider}
+                            autoLabel={`Auto (${providers.length})`}
+                            configuredProviders={Array.from(new Set(providers.map((p) => p.provider)))}
+                            settingsHref="/admin/settings"
+                            placement="down"
+                            placeholder="Search model ID…"
+                            className="flex-1 min-w-0"
+                            items={(() => {
+                                const items: ComboboxModelItem[] = [];
+                                const configuredSet = new Set(providers.map((p) => p.provider));
+                                const seen = new Set<string>();
+
+                                for (const p of providers) {
+                                    const models =
+                                        p.models && p.models.length > 0
+                                            ? p.models
+                                            : modelCatalog[p.provider]?.length
+                                              ? modelCatalog[p.provider]
+                                              : [{ id: p.model, label: p.model }];
+                                    for (const mod of models) {
+                                        const val = `${p.provider}::${mod.id}`;
+                                        if (seen.has(val)) continue;
+                                        seen.add(val);
+                                        items.push({
+                                            value: val,
+                                            modelId: mod.id,
+                                            provider: p.provider,
+                                            providerLabel: PROVIDER_GROUP_LABELS[p.provider] || p.label,
+                                            configured: true,
+                                        });
+                                    }
+                                }
+
+                                const orderedGroups: AIProvider[] = ["anthropic", "gemini", "openai", "groq"];
+                                for (const prov of orderedGroups) {
+                                    if (configuredSet.has(prov)) continue;
+                                    for (const mod of modelCatalog[prov] || []) {
+                                        const val = `${prov}::${mod.id}`;
+                                        if (seen.has(val)) continue;
+                                        seen.add(val);
+                                        items.push({
+                                            value: val,
+                                            modelId: mod.id,
+                                            provider: prov,
+                                            providerLabel: PROVIDER_GROUP_LABELS[prov],
+                                            configured: false,
+                                        });
+                                    }
+                                }
+                                return items;
+                            })()}
+                        />
+                        <Link
+                            href="/approvals"
+                            className="text-[10px] text-accent hover:underline shrink-0"
+                        >
+                            Inbox
+                        </Link>
+                    </div>
+                )}
             </div>
 
             <div ref={scrollRef} className="flex-1 min-h-0 overflow-y-auto px-3 py-3 space-y-3">
@@ -211,7 +366,46 @@ export default forwardRef<AgentWorkspaceChatRailHandle, Props>(function AgentWor
                             )}
                         >
                             {m.role === "assistant" ? (
-                                <WorkspaceChatMarkdown content={m.content} />
+                                <>
+                                    <WorkspaceChatMarkdown content={m.content} />
+                                    {m.provider && m.model && (
+                                        <p className="mt-1.5 text-[9px] text-foreground-muted font-mono">
+                                            via {m.provider} / {m.model}
+                                        </p>
+                                    )}
+                                    {m.pendingApprovals && m.pendingApprovals.length > 0 && (
+                                        <div className="mt-2 space-y-2">
+                                            {m.pendingApprovals.map((apr) => (
+                                                <AgentApprovalCard
+                                                    key={apr.approvalId}
+                                                    approval={apr}
+                                                    compact
+                                                    onResolved={(outcome) => {
+                                                        if (outcome.resumedReply) {
+                                                            setMessages((prev) => [
+                                                                ...prev,
+                                                                {
+                                                                    id: `res-${Date.now()}`,
+                                                                    role: "assistant",
+                                                                    content: outcome.resumedReply!,
+                                                                    runId: apr.runId,
+                                                                    steps: outcome.resumedSteps as AgentStepTraceItem[] | undefined,
+                                                                    pendingApprovals: outcome.nextApprovals,
+                                                                },
+                                                            ]);
+                                                        }
+                                                        if (outcome.action === "approved") {
+                                                            onAnalyticsReply?.();
+                                                        }
+                                                    }}
+                                                />
+                                            ))}
+                                        </div>
+                                    )}
+                                    {m.steps && m.steps.length > 0 && (
+                                        <AgentStepTrace steps={m.steps} runId={m.runId} />
+                                    )}
+                                </>
                             ) : (
                                 m.content
                             )}
@@ -240,7 +434,7 @@ export default forwardRef<AgentWorkspaceChatRailHandle, Props>(function AgentWor
                 )}
             </div>
 
-            <div className="shrink-0 p-3 border-t border-border bg-surface/90">
+            <div className="shrink-0 p-3 border-t border-border rounded-b-2xl bg-surface/90">
                 <ChatComposer
                     value={input}
                     onChange={setInput}

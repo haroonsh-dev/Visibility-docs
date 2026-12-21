@@ -186,9 +186,6 @@ function erpGuide(software: string, credHint: string, pushHint: string, verifyHi
 const outboundNote = (system: string) =>
     `Bidirectional: inbound pulls documents into Visibility Docs; outbound can POST JSON summaries (documentId, filename, status, extracted fields, AI summary) to your webhook so ${system} or middleware can update tickets, quality records, or dashboards.`;
 
-const erpOutboundNote = (system: string) =>
-    `Push ingest today: ${system} or your middleware POSTs files to the unique push URL + key. Visibility extracts and charts them. Optional outbound webhook receives AI summaries when you click Send — not automatic ledger posting.`;
-
 /**
  * Curated catalog — factory / enterprise connectors.
  * Live inbound push (multipart + JSON fileUrl) works for every connection via unique push URL + key.
@@ -422,7 +419,7 @@ export const INTEGRATION_CATALOG: IntegrationCatalogItem[] = [
         name: "Microsoft Dynamics 365",
         category: "erp",
         description:
-            "Store Dynamics credentials + routing. Documents ingest via push URL (middleware/CPI) — OAuth test validates Azure app access.",
+            "Bidirectional Dynamics 365 Business Central OData write-back: live vendor/PO lookup, draft & post purchase invoices in Action Mode, plus push URL ingest.",
         directions: "both",
         fields: [
             { key: "tenantId", label: "Azure Tenant ID", type: "text", required: true },
@@ -443,14 +440,15 @@ export const INTEGRATION_CATALOG: IntegrationCatalogItem[] = [
             "Use Power Automate or an export job to POST purchase invoice PDFs to your push URL.",
             "POST a sample invoice PDF, then confirm it appears under Documents and Finance → Connected systems."
         ),
-        setupNotes: erpOutboundNote("Dynamics 365 / Dataverse"),
+        setupNotes:
+            "Live ERP write-back enabled: Finance & Procurement Action Mode agents can run erp.lookup_vendor, erp.lookup_po, erp.get_payment_status, erp.create_draft_bill, and erp.create_purchase_order with duplicate invoice protection. Posting (erp.post_vendor_bill) always pauses for approval.",
     },
     {
         id: "sap",
         name: "SAP (S/4HANA / Business One)",
         category: "erp",
         description:
-            "Store SAP credentials + routing. Documents ingest via push URL from CPI, IDoc wrapper, or scheduled export — Test validates Service Layer / OData reachability.",
+            "Bidirectional SAP Service Layer / OData write-back: live vendor/PO lookup, draft AP invoices & POs in Action Mode, plus push URL ingest.",
         directions: "both",
         fields: [
             { key: "baseUrl", label: "SAP API / Service Layer base URL", type: "url", required: true },
@@ -471,14 +469,104 @@ export const INTEGRATION_CATALOG: IntegrationCatalogItem[] = [
             "Prefer CPI or a nightly PDF export job that POSTs to your push URL. Shared Folder is an alternative if exports land on disk.",
             "Trigger one invoice export to the push URL and verify Documents + Finance workspace."
         ),
-        setupNotes: erpOutboundNote("SAP"),
+        setupNotes:
+            "Live ERP write-back enabled: Finance & Procurement Action Mode agents can look up BusinessPartners/PurchaseOrders, create draft AP invoices (Drafts), and create POs with duplicate checks. Saving draft to posted document requires human approval.",
+    },
+    {
+        id: "quickbooks",
+        name: "QuickBooks Online",
+        category: "erp",
+        description:
+            "Bidirectional QuickBooks Online REST v3 write-back: vendor & PO lookup, duplicate-guarded bills, purchase orders, and payment status.",
+        directions: "both",
+        fields: [
+            { key: "realmId", label: "Company / Realm ID", type: "text", required: true },
+            { key: "accessToken", label: "OAuth 2.0 Access Token", type: "password", required: true, secret: true },
+            { key: "defaultExpenseAccountId", label: "Default Expense Account ID", type: "text", placeholder: "1" },
+            { key: "baseUrl", label: "API base URL (optional sandbox override)", type: "url", placeholder: "https://quickbooks.api.intuit.com" },
+            ...PUSH_ONLY_TAIL,
+        ],
+        guideSteps: erpGuide(
+            "QuickBooks Online",
+            "Create an Intuit Developer app with com.intuit.quickbooks.accounting scope and copy the Realm ID + OAuth access token.",
+            "Forward vendor invoice PDFs to your push URL or upload directly into Documents.",
+            "Run Test connection to verify live QBO API reachability, then use Finance Action Mode."
+        ),
+        setupNotes:
+            "Live ERP write-back enabled via QuickBooks Online REST v3 (minorversion 73) with duplicate DocNumber protection and reversible Undo delete support.",
+    },
+    {
+        id: "xero",
+        name: "Xero Accounting",
+        category: "erp",
+        description:
+            "Bidirectional Xero Accounting API v2 write-back: Contacts/PO lookup, draft & authorised ACCPAY bills, POs, and payment status.",
+        directions: "both",
+        fields: [
+            { key: "tenantId", label: "Xero Tenant ID", type: "text", required: true },
+            { key: "accessToken", label: "OAuth 2.0 Access Token", type: "password", required: true, secret: true },
+            { key: "defaultAccountCode", label: "Default Account Code", type: "text", placeholder: "400" },
+            { key: "baseUrl", label: "API base URL (optional)", type: "url", placeholder: "https://api.xero.com/api.xro/2.0" },
+            ...PUSH_ONLY_TAIL,
+        ],
+        guideSteps: erpGuide(
+            "Xero",
+            "Create a Xero OAuth 2.0 app with accounting.transactions and accounting.contacts scopes and copy Tenant ID + access token.",
+            "Push invoice PDFs via your unique ingest URL or upload them in Documents.",
+            "Click Test connection to confirm Xero tenant access, then draft bills in Finance Action Mode."
+        ),
+        setupNotes:
+            "Live ERP write-back enabled via Xero API v2 with duplicate InvoiceNumber guard, approval-gated AUTHORISED posting, and draft void Undo support.",
+    },
+    {
+        id: "docusign",
+        name: "DocuSign eSignature",
+        category: "generic",
+        description:
+            "Dispatch HR offer letters and Legal agreements for legally binding e-signature via DocuSign REST v2.1.",
+        directions: "outbound",
+        fields: [
+            { key: "accountId", label: "DocuSign Account ID", type: "text", required: true },
+            { key: "accessToken", label: "OAuth Access Token", type: "password", required: true, secret: true },
+            { key: "baseUrl", label: "REST API base URL", type: "url", placeholder: "https://demo.docusign.net/restapi" },
+            ...PUSH_ONLY_TAIL,
+        ],
+        guideSteps: [
+            "Create an integration key in DocuSign Admin and generate an OAuth access token with signature scope.",
+            "Copy your API Account ID and REST base URL (demo.docusign.net for sandbox or region URL for production).",
+            "Save and click Test connection to verify account access.",
+            "In HR or Legal Action Mode, ask the agent to send an offer/contract for signature — every dispatch pauses for human approval.",
+        ],
+        setupNotes:
+            "Outbound e-signature dispatch via esign.send_for_signature (always Tier-3 approval-gated). Envelope IDs are recorded on Document metadata.",
+    },
+    {
+        id: "pandadoc",
+        name: "PandaDoc eSignature",
+        category: "generic",
+        description:
+            "Create and send HR offers and Legal contracts for e-signature via PandaDoc Public API v1.",
+        directions: "outbound",
+        fields: [
+            { key: "apiKey", label: "PandaDoc API Key", type: "password", required: true, secret: true },
+            { key: "baseUrl", label: "API base URL (optional)", type: "url", placeholder: "https://api.pandadoc.com/public/v1" },
+            ...PUSH_ONLY_TAIL,
+        ],
+        guideSteps: [
+            "Generate a Sandbox or Production API Key in PandaDoc Settings → Integrations → API.",
+            "Paste the API key and save your connection.",
+            "Click Test connection to verify access.",
+            "Use HR or Legal Action Mode to dispatch agreements via esign.send_for_signature (approval-gated).",
+        ],
+        setupNotes:
+            "Outbound e-signature dispatch via esign.send_for_signature (always Tier-3 approval-gated). Document IDs are saved on Document metadata.",
     },
     {
         id: "odoo",
         name: "Odoo",
         category: "erp",
         description:
-            "Store Odoo credentials + routing. Documents ingest via push URL — Test validates JSON-RPC login.",
+            "Bidirectional Odoo JSON-RPC integration: live vendor/PO lookup, draft/post vendor bills & POs in Action Mode, plus push URL ingest.",
         directions: "both",
         fields: [
             { key: "baseUrl", label: "Odoo base URL", type: "url", required: true },
@@ -493,7 +581,8 @@ export const INTEGRATION_CATALOG: IntegrationCatalogItem[] = [
             "Use an Odoo automated action or external script to POST accounting PDFs to your push URL.",
             "Attach a sample invoice PDF via push and confirm Documents + agent workspace."
         ),
-        setupNotes: erpOutboundNote("Odoo"),
+        setupNotes:
+            "Bidirectional Odoo JSON-RPC integration: Finance & Procurement Action Mode agents can run erp.lookup_vendor, erp.lookup_po, erp.get_payment_status, erp.create_draft_bill, and erp.create_purchase_order with pre-write validation & duplicate invoice protection. Posting bills (erp.post_vendor_bill) always pauses for approval in the Approvals inbox. Inbound PDFs still ingest via your unique push URL + key.",
     },
 
     // —— MES ——

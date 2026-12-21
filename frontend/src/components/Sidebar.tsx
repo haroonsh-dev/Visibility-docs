@@ -13,6 +13,7 @@ import { apiRequest } from "@/lib/apiClient";
 import LogoDark from "@/assets/Logo/visibility docs dark bg.png";
 import { agentWorkspacePath } from "@/lib/agentWorkspace";
 import { usePlanAgents } from "@/hooks/usePlanAgents";
+import { fetchPendingApprovalCount } from "@/lib/agentRuns";
 import { cn } from "@/lib/utils";
 
 type StoredUser = { fullName?: string; email?: string; username?: string; role?: string };
@@ -41,6 +42,7 @@ export function SidebarContent({ open = false, onClose }: SidebarProps) {
 
     const [deptOpen, setDeptOpen] = React.useState(true);
     const [departments, setDepartments] = React.useState<DeptNav[]>([]);
+    const [pendingApprovals, setPendingApprovals] = React.useState(0);
 
     useEffect(() => {
         if (!mounted || !ready) return;
@@ -53,6 +55,25 @@ export function SidebarContent({ open = false, onClose }: SidebarProps) {
         })();
         return () => { cancelled = true; };
     }, [role, mounted, ready]);
+
+    useEffect(() => {
+        if (!mounted || !ready) return;
+        let cancelled = false;
+        const loadCount = async () => {
+            try {
+                const c = await fetchPendingApprovalCount();
+                if (!cancelled) setPendingApprovals(c);
+            } catch {
+                if (!cancelled) setPendingApprovals(0);
+            }
+        };
+        void loadCount();
+        const timer = setInterval(() => void loadCount(), 30_000);
+        return () => {
+            cancelled = true;
+            clearInterval(timer);
+        };
+    }, [mounted, ready, pathname]);
 
     const isSuperAdmin = role === "superAdmin";
     const canSeeDepts =
@@ -90,6 +111,24 @@ export function SidebarContent({ open = false, onClose }: SidebarProps) {
             allow: () => role === "admin" || role === "superAdmin" || canAccessPage("chat"),
         },
         {
+            href: "/approvals",
+            label: "Approvals",
+            roles: ["superAdmin", "admin", "team"],
+            allow: () => role === "admin" || role === "superAdmin" || canAccessPage("chat"),
+        },
+        {
+            href: "/triggers",
+            label: "Automations",
+            roles: ["superAdmin", "admin", "team"],
+            allow: () => role === "admin" || role === "superAdmin" || canAccessPage("settings"),
+        },
+        {
+            href: "/admin/governance",
+            label: "Guardrails",
+            roles: ["superAdmin", "admin", "team"],
+            allow: () => role === "admin" || role === "superAdmin" || canAccessPage("settings"),
+        },
+        {
             href: "/admin/departments",
             label: "Organization Hub",
             roles: ["admin", "superAdmin"],
@@ -116,7 +155,7 @@ export function SidebarContent({ open = false, onClose }: SidebarProps) {
         }
         return nav
             .filter((n) => n.roles.includes(role) && (n.allow ? n.allow() : true))
-            .filter((n) => !isSuperAdmin || ["/dashboard", "/admin/documents", "/search", "/chat", "/activity", "/admin/admins", "/admin/plans", "/admin/settings"].includes(n.href));
+            .filter((n) => !isSuperAdmin || ["/dashboard", "/admin/documents", "/search", "/chat", "/approvals", "/triggers", "/admin/governance", "/activity", "/admin/admins", "/admin/plans", "/admin/settings"].includes(n.href));
     }, [mounted, ready, role, isSuperAdmin, canAccessPage, departments]);
 
     const logout = () => { clearAuthState(); router.replace("/login"); };
@@ -211,7 +250,12 @@ export function SidebarContent({ open = false, onClose }: SidebarProps) {
                                             }
                                         }}
                                         className={cn("sidebar-nav-item flex-1", active && !pathname?.startsWith("/departments/") ? "active" : "")}>
-                                        {label}
+                                        <span className="truncate">{label}</span>
+                                        {href === "/approvals" && pendingApprovals > 0 && (
+                                            <span className="ml-auto rounded-full bg-amber-500 text-white px-1.5 py-0.5 text-[9px] font-bold leading-none tabular-nums">
+                                                {pendingApprovals}
+                                            </span>
+                                        )}
                                     </Link>
                                     {showDeptDropdown && (
                                         <button type="button" onClick={() => setDeptOpen((o) => !o)}

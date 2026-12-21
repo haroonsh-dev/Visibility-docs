@@ -5,7 +5,7 @@ import Link from "next/link";
 import {
     Plug, Search, Loader2, Check, AlertTriangle, X, Copy, Eye, EyeOff,
     ArrowLeftRight, Download, Upload, BookOpen, Save, Trash2, RefreshCw,
-    Settings2, Activity, Pencil, CheckCircle2, XCircle, Send,
+    Settings2, Activity, Pencil, CheckCircle2, XCircle, Send, Server,
 } from "lucide-react";
 import { PageHeader } from "@/components/ui";
 import { useTheme } from "@/context/ColorContext";
@@ -974,6 +974,21 @@ function IntegrationsContent() {
                 subtitle="Connect factory ERP, MES, QMS, and file systems. Pull documents in and optionally push AI summaries back."
             />
 
+            {/* Top section switcher */}
+            <div className="inline-flex rounded-xl border border-border bg-surface p-1 gap-1">
+                <span className="inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-semibold bg-accent/12 text-accent">
+                    <Plug size={13} />
+                    Native &amp; ERP Integrations
+                </span>
+                <Link
+                    href="/admin/integrations/mcp"
+                    className="inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-semibold text-foreground-muted hover:text-foreground transition"
+                >
+                    <Server size={13} />
+                    MCP Servers · Tools &amp; Stakes
+                </Link>
+            </div>
+
             {hasActivePlan === null && (
                 <div className="rounded-xl border border-border bg-white px-4 py-2.5 text-xs text-foreground-muted flex items-center gap-2">
                     <Loader2 size={14} className="animate-spin shrink-0" />
@@ -1479,16 +1494,34 @@ function IntegrationsContent() {
                                         </div>
 
                                         {isErpProvider(activeItem.id) && (
-                                            <div className="rounded-2xl border border-amber-500/25 bg-amber-500/5 p-4 text-xs text-foreground-muted leading-relaxed">
-                                                <p className="font-semibold text-foreground mb-1">ERP push ingest</p>
-                                                <p>
-                                                    Visibility does not scheduled-pull from {activeItem.name} yet.
-                                                    Store credentials here for <strong className="text-foreground">Test connection</strong>{" "}
-                                                    and routing. Your SAP/CPI, Power Automate, or export job must{" "}
-                                                    <strong className="text-foreground">POST PDFs to the push URL</strong> below
-                                                    (unique per org connection).
-                                                </p>
-                                            </div>
+                                            getProviderCapabilities(activeItem.id).erpWriteBack ? (
+                                                <div className="rounded-2xl border border-emerald-500/30 bg-emerald-500/8 p-4 text-xs text-foreground-muted leading-relaxed">
+                                                    <p className="font-semibold text-emerald-700 dark:text-emerald-300 mb-1">
+                                                        Live ERP write-back enabled
+                                                    </p>
+                                                    <p>
+                                                        Finance &amp; Procurement Action Mode agents can run{" "}
+                                                        <code className="text-foreground">erp.lookup_vendor</code>,{" "}
+                                                        <code className="text-foreground">erp.lookup_po</code>,{" "}
+                                                        <code className="text-foreground">erp.get_payment_status</code>,{" "}
+                                                        <code className="text-foreground">erp.create_draft_bill</code>, and{" "}
+                                                        <code className="text-foreground">erp.create_purchase_order</code>{" "}
+                                                        with pre-write validation &amp; duplicate invoice protection. Posting bills (
+                                                        <code className="text-foreground">erp.post_vendor_bill</code>) always pauses for approval in your Approvals inbox.
+                                                    </p>
+                                                </div>
+                                            ) : (
+                                                <div className="rounded-2xl border border-amber-500/25 bg-amber-500/5 p-4 text-xs text-foreground-muted leading-relaxed">
+                                                    <p className="font-semibold text-foreground mb-1">ERP push ingest</p>
+                                                    <p>
+                                                        Visibility does not scheduled-pull from {activeItem.name} yet.
+                                                        Store credentials here for <strong className="text-foreground">Test connection</strong>{" "}
+                                                        and routing. Your SAP/CPI, Power Automate, or export job must{" "}
+                                                        <strong className="text-foreground">POST PDFs to the push URL</strong> below
+                                                        (unique per org connection).
+                                                    </p>
+                                                </div>
+                                            )
                                         )}
 
                                         {/* Test result */}

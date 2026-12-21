@@ -12,7 +12,7 @@ import { PermissionsProvider, usePermissions } from "@/context/PermissionsContex
 import { GroqLimitProvider } from "./GroqLimitModal";
 import DriveSyncInbox from "./DriveSyncInbox";
 import { clearAuthState, hasValidAccessToken, canRefreshSession, getAuthValue } from "@/lib/authSession";
-import SiteLogo from "@/assets/Logo/Visibility-Docs-light-bg.png";
+import SiteLogo from "@/assets/Logo/visibility docs light bg.png";
 
 const PAGE_TITLES: Record<string, string> = {
     "/dashboard": "Dashboard",
@@ -28,7 +28,11 @@ const PAGE_TITLES: Record<string, string> = {
     "/admin/documents": "Document Vault",
     "/admin/settings": "AI Engine Config",
     "/admin/integrations": "Integrations",
+    "/admin/integrations/mcp": "MCP Servers",
+    "/admin/governance": "Guardrails",
     "/admin/email-reports": "Automated Reports",
+    "/approvals": "Approvals",
+    "/triggers": "Automations",
 };
 
 function resolvePageTitle(pathname: string | null): string {
@@ -83,6 +87,9 @@ function Shell({ children }: { children: React.ReactNode }) {
                 "/admin/documents",
                 "/search",
                 "/chat",
+                "/approvals",
+                "/triggers",
+                "/admin/governance",
                 "/activity",
                 "/admin/admins",
                 "/admin/plans",
@@ -111,6 +118,7 @@ function Shell({ children }: { children: React.ReactNode }) {
         if (matchesPath(pathname, "/admin/email-reports")) return !canAccessPage("email_reports");
         if (matchesPath(pathname, "/admin/integrations")) return !canAccessPage("integrations");
         if (matchesPath(pathname, "/admin/settings")) return !canAccessPage("settings");
+        if (matchesPath(pathname, "/admin/governance")) return !canAccessPage("settings");
         if (matchesPath(pathname, "/admin")) return true;
         if (matchesPath(pathname, "/team") || matchesPath(pathname, "/search")) return true;
         return false;

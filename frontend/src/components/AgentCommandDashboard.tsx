@@ -122,7 +122,7 @@ const ACTION_BTN = {
     Approve: "bg-emerald-600 text-white hover:bg-emerald-700 border-transparent",
     Shortlist: "bg-emerald-600 text-white hover:bg-emerald-700 border-transparent",
     Review: "border-border bg-background hover:bg-surface-2 text-foreground",
-    Run: "bg-accent text-white hover:opacity-90 border-transparent",
+    Run: "bg-sky-700 text-white hover:bg-sky-800 border-transparent",
     Fix: "border-amber-500/40 bg-amber-500/10 text-amber-900 dark:text-amber-200 hover:bg-amber-500/15",
 } as const;
 
@@ -492,8 +492,7 @@ export default function AgentCommandDashboard({
                     </button>
                     <Link
                         href="/documents"
-                        className="inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-[11px] font-semibold text-white hover:opacity-90"
-                        style={{ backgroundColor: accent }}
+                        className="inline-flex items-center gap-1 rounded-lg bg-sky-700 px-2.5 py-1.5 text-[11px] font-semibold text-white hover:bg-sky-800 transition-colors"
                     >
                         <Upload size={13} /> Upload
                     </Link>
@@ -603,8 +602,7 @@ export default function AgentCommandDashboard({
                     <div className="flex flex-wrap justify-center gap-2 mt-6">
                         <Link
                             href="/documents"
-                            className="inline-flex items-center gap-2 rounded-xl px-4 py-2.5 text-sm font-semibold text-white"
-                            style={{ backgroundColor: accent }}
+                            className="inline-flex items-center gap-2 rounded-xl bg-sky-700 px-4 py-2.5 text-sm font-semibold text-white hover:bg-sky-800 transition-colors"
                         >
                             <Upload size={15} /> Upload documents
                         </Link>
@@ -672,11 +670,11 @@ export default function AgentCommandDashboard({
                                             }}
                                             className="text-left rounded-xl border border-border bg-background/50 px-3 py-3 hover:border-accent/30 hover:bg-surface-2/50 transition-colors"
                                         >
-                                            <p className="text-[10px] font-medium text-foreground-muted truncate">{pillar.label}</p>
+                                            <p className="text-[10px] font-medium text-foreground-muted leading-tight">{pillar.label}</p>
                                             <p className="text-lg font-bold tabular-nums text-foreground mt-0.5">
                                                 {pillar.count > 0 ? pillar.count : "—"}
                                             </p>
-                                            <p className="text-[9px] text-foreground-muted mt-0.5 truncate">
+                                            <p className="text-[9px] text-foreground-muted mt-0.5 leading-tight">
                                                 {pillar.count > 0 ? "files" : "Get started"}
                                             </p>
                                         </button>

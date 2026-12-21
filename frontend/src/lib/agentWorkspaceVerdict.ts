@@ -62,6 +62,23 @@ function verdictStatus(metrics: WorkspaceMetrics, attention: AttentionItem[]): V
     return "good";
 }
 
+function cleanTruncate(raw: string, maxLen: number): string {
+    const cleaned = raw
+        .replace(/\*\*([^*]+)\*\*/g, "$1")
+        .replace(/__([^_]+)__/g, "$1")
+        .replace(/(^|\s)_([^_\s][^_]*?)_(?=$|\s|[.,:;!?])/g, "$1$2")
+        .replace(/`/g, "")
+        .replace(/(^|\s)_+(?=\S)/g, "$1")
+        .replace(/(?<=\S)_+(?=\s|$)/g, "")
+        .replace(/\s+/g, " ")
+        .trim();
+    if (cleaned.length <= maxLen) return cleaned;
+    const sliced = cleaned.slice(0, maxLen);
+    const lastSpace = sliced.lastIndexOf(" ");
+    const base = lastSpace > maxLen * 0.6 ? sliced.slice(0, lastSpace) : sliced;
+    return `${base.replace(/[,:;.\-–—→_]+$/, "").trim()}…`;
+}
+
 function agentSummary(
     agentId: AnalyticsAgentId,
     status: VerdictStatus,
@@ -69,7 +86,7 @@ function agentSummary(
     plainSummary: string
 ): string {
     if (plainSummary && plainSummary.length > 20) {
-        return plainSummary.slice(0, 280);
+        return cleanTruncate(plainSummary, 280);
     }
     const agent = agentId.replace("_agent", "").toUpperCase();
     if (status === "empty") {
