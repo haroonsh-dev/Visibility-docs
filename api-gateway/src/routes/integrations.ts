@@ -25,6 +25,13 @@ import {
     sendViaIntegration,
     uploadFileViaIntegration,
 } from '../controllers/integrationsController';
+import {
+    completeNangoOAuthHandler,
+    getOAuthStatusHandler,
+    oauthCallbackHandler,
+    refreshOAuthTokenHandler,
+    startOAuthHandler,
+} from '../controllers/integrationOAuthController';
 
 const tmpDir = path.join(process.cwd(), 'uploads', '_tmp');
 if (!fs.existsSync(tmpDir)) fs.mkdirSync(tmpDir, { recursive: true });
@@ -44,8 +51,14 @@ router.post('/connections/:id/push', ingestLimiter, upload.single('file'), pushV
 router.post('/clickup/:id/webhook', ingestLimiter, clickUpWebhook);
 /** Public Slack Events webhook — same universal flow as ClickUp */
 router.post('/slack/:id/webhook', ingestLimiter, slackWebhook);
+/** Public OAuth 2.0 callback — verified strictly by single-use CSRF state in MongoDB */
+router.get('/oauth/:providerId/callback', oauthCallbackHandler);
 
 router.use(authenticate);
+router.get('/oauth/status', getOAuthStatusHandler);
+router.post('/oauth/:providerId/start', startOAuthHandler);
+router.post('/oauth/nango/complete', completeNangoOAuthHandler);
+router.post('/oauth/:id/refresh', refreshOAuthTokenHandler);
 router.get('/', listIntegrations);
 router.get('/sync-inbox', listSyncInbox);
 router.post('/', saveIntegration);

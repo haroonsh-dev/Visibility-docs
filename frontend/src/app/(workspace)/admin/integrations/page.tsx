@@ -5,13 +5,22 @@ import Link from "next/link";
 import {
     Plug, Search, Loader2, Check, AlertTriangle, X, Copy, Eye, EyeOff,
     ArrowLeftRight, Download, Upload, BookOpen, Save, Trash2, RefreshCw,
-    Settings2, Activity, Pencil, CheckCircle2, XCircle, Send, Server,
+    Settings2, Activity, Pencil, CheckCircle2, XCircle, Send, Server, ExternalLink,
 } from "lucide-react";
 import { PageHeader } from "@/components/ui";
 import { useTheme } from "@/context/ColorContext";
 import { usePermissions } from "@/context/PermissionsContext";
 import { apiRequest } from "@/lib/apiClient";
 import SendToIntegrationModal from "@/components/SendToIntegrationModal";
+import IntegrationQuickConnect from "@/components/IntegrationQuickConnect";
+import {
+    completeNangoOAuth,
+    fetchOAuthStatuses,
+    INTEGRATION_LINKS,
+    refreshProviderOAuthToken,
+    startProviderOAuth,
+    type OAuthStatusResponse,
+} from "@/lib/integrationLinks";
 import {
     INTEGRATION_CATALOG,
     INTEGRATION_CATEGORIES,
@@ -156,6 +165,9 @@ function IntegrationsContent() {
     const [clickUpListHint, setClickUpListHint] = useState<string | null>(null);
     const [clickUpTaskRef, setClickUpTaskRef] = useState("");
     const [clickUpResolveLoading, setClickUpResolveLoading] = useState(false);
+    const [oauthStatuses, setOauthStatuses] = useState<OAuthStatusResponse | null>(null);
+    const [refreshingToken, setRefreshingToken] = useState(false);
+    const [quickConnectingId, setQuickConnectingId] = useState<string | null>(null);
 
     const loadPlan = useCallback(async () => {
         try {
@@ -203,7 +215,165 @@ function IntegrationsContent() {
     useEffect(() => {
         if (!ready || !canAccessPage("integrations")) return;
         loadConnections();
+        let cancelled = false;
+        (async () => {
+            try {
+                const status = await fetchOAuthStatuses();
+                if (!cancelled) setOauthStatuses(status);
+            } catch {
+                // OAuth status is optional; manual setup links still work offline.
+            }
+        })();
+        return () => {
+            cancelled = true;
+        };
     }, [ready, canAccessPage, loadConnections]);
+
+    useEffect(() => {
+        if (typeof window === "undefined") return;
+        const params = new URLSearchParams(window.location.search);
+        const oauthFlag = params.get("oauth");
+        if (!oauthFlag) return;
+        const provider = params.get("provider");
+        const msg = params.get("msg");
+        params.delete("oauth");
+        params.delete("provider");
+        params.delete("msg");
+        const nextUrl = `${window.location.pathname}${params.toString() ? `?${params.toString()}` : ""}`;
+        window.history.replaceState({}, "", nextUrl);
+        queueMicrotask(() => {
+            if (oauthFlag === "success") {
+                setSuccess(msg || `Connected ${provider || "integration"} via OAuth.`);
+                void loadConnections({ force: true });
+            } else {
+                setError(msg || "OAuth authorization failed.");
+            }
+        });
+    }, [loadConnections]);
+
+    const handleOAuthConnected = useCallback(
+        async (payload: { connectionId?: string | null; message: string }) => {
+            setError(null);
+            setSuccess(payload.message);
+            await loadConnections({ force: true });
+            if (payload.connectionId) setEditingConnectionId(payload.connectionId);
+            setPanelTab("status");
+        },
+        [loadConnections]
+    );
+
+    const handleRefreshOAuthToken = useCallback(async (connectionId: string) => {
+        setRefreshingToken(true);
+        setError(null);
+        setSuccess(null);
+        try {
+            const res = await refreshProviderOAuthToken(connectionId);
+            setSuccess(res.message);
+            await loadConnections({ force: true });
+        } catch (err: unknown) {
+            setError(err instanceof Error ? err.message : "Failed to refresh OAuth token.");
+        } finally {
+            setRefreshingToken(false);
+        }
+    }, [loadConnections]);
+
+    useEffect(() => {
+        if (!quickConnectingId) return;
+        const onMessage = (event: MessageEvent) => {
+            const data = event.data;
+            if (!data) return;
+            if (event.origin === window.location.origin && data.type === "vd_oauth_result") {
+                setQuickConnectingId(null);
+                if (data.ok) {
+                    void handleOAuthConnected({
+                        connectionId: data.connectionId || null,
+                        message: String(data.message || "Connected via OAuth."),
+                    });
+                } else {
+                    setError(String(data.message || "OAuth authorization failed."));
+                }
+                return;
+            }
+            const isTrustedNangoOrigin =
+                event.origin === window.location.origin ||
+                /^https:\/\/([a-z0-9-]+\.)?nango\.dev$/i.test(event.origin);
+            if (
+                isTrustedNangoOrigin &&
+                data.eventType === "connect" &&
+                data.payload?.connectionId &&
+                data.payload?.providerConfigKey
+            ) {
+                const targetId = quickConnectingId;
+                void completeNangoOAuth({
+                    providerId: targetId,
+                    providerConfigKey: String(data.payload.providerConfigKey),
+                    nangoConnectionId: String(data.payload.connectionId),
+                })
+                    .then((res) => {
+                        setQuickConnectingId(null);
+                        void handleOAuthConnected({
+                            connectionId: res.connectionId,
+                            message: `Connected ${res.label}.`,
+                        });
+                    })
+                    .catch((err: unknown) => {
+                        setQuickConnectingId(null);
+                        setError(err instanceof Error ? err.message : "Failed to finalize Nango OAuth.");
+                    });
+            }
+        };
+        window.addEventListener("message", onMessage);
+        return () => window.removeEventListener("message", onMessage);
+    }, [quickConnectingId, handleOAuthConnected]);
+
+    const openPanel = (item: IntegrationCatalogItem, initialTab?: PanelTab) => {
+        setActiveId(item.id);
+        setSuccess(null);
+        setError(null);
+        setFreshIngestKey(null);
+        setTestResult(null);
+        setDriveFiles([]);
+        setSelectedFileIds(new Set());
+        const list = connections.filter((c) => c.providerId === item.id && c.isActive);
+        const conn = list[0] || byProvider.get(item.id);
+        setEditingConnectionId(conn?.connectionId || null);
+        fillForm(item, conn);
+        setPanelTab(initialTab || (conn?.isActive ? "status" : "setup"));
+    };
+
+    const handleCardConnect = async (item: IntegrationCatalogItem) => {
+        const oauthStatus = oauthStatuses?.providers[item.id];
+        const canInstantPopup =
+            oauthStatus &&
+            (oauthStatus.configured || oauthStatus.nangoConfigured) &&
+            !oauthStatus.supportsDualOAuth;
+        if (!canInstantPopup) {
+            openPanel(item, "setup");
+            return;
+        }
+        setQuickConnectingId(item.id);
+        setError(null);
+        try {
+            const started = await startProviderOAuth({ providerId: item.id });
+            const width = 560;
+            const height = 700;
+            const left = Math.max(0, window.screenX + (window.outerWidth - width) / 2);
+            const top = Math.max(0, window.screenY + (window.outerHeight - height) / 2);
+            const popup = window.open(
+                started.authorizeUrl,
+                `vd_oauth_${item.id}`,
+                `popup=yes,width=${width},height=${height},left=${left},top=${top},noopener=no`
+            );
+            if (!popup) {
+                setQuickConnectingId(null);
+                window.location.href = started.authorizeUrl;
+            }
+        } catch (err: unknown) {
+            setQuickConnectingId(null);
+            setError(err instanceof Error ? err.message : "Could not launch OAuth popup.");
+            openPanel(item, "setup");
+        }
+    };
 
     const connectionCountByProvider = useMemo(() => {
         const map = new Map<string, number>();
@@ -327,20 +497,7 @@ function IntegrationsContent() {
         setForm(next);
     };
 
-    const openPanel = (item: IntegrationCatalogItem) => {
-        setActiveId(item.id);
-        setSuccess(null);
-        setError(null);
-        setFreshIngestKey(null);
-        setTestResult(null);
-        setDriveFiles([]);
-        setSelectedFileIds(new Set());
-        const list = connections.filter((c) => c.providerId === item.id && c.isActive);
-        const conn = list[0] || byProvider.get(item.id);
-        setEditingConnectionId(conn?.connectionId || null);
-        fillForm(item, conn);
-        setPanelTab(conn?.isActive ? "status" : "guide");
-    };
+
 
     const closePanel = () => {
         setActiveId(null);
@@ -1121,12 +1278,16 @@ function IntegrationsContent() {
                         const conn = byProvider.get(item.id);
                         const connected = isProviderConnected(item.id);
                         const connectionCount = connectionCountByProvider.get(item.id) || 0;
+                        const oauthInfo = oauthStatuses?.providers[item.id];
+                        const isOneClickReady = Boolean(oauthInfo?.configured || oauthInfo?.nangoConfigured);
+                        const linkMeta = INTEGRATION_LINKS[item.id];
+                        const isBusyConnecting = quickConnectingId === item.id;
                         return (
-                            <button
+                            <div
                                 key={item.id}
-                                type="button"
-                                onClick={() => openPanel(item)}
-                                className={`group text-left surface-card border p-4 transition-all hover:-translate-y-0.5 hover:border-[rgba(56,182,255,0.45)] ${
+                                role="article"
+                                onClick={() => openPanel(item, connected ? "status" : "setup")}
+                                className={`group cursor-pointer text-left surface-card border p-4 transition-all hover:-translate-y-0.5 hover:border-[rgba(56,182,255,0.45)] flex flex-col ${
                                     connected
                                         ? "border-emerald-500/35 bg-linear-to-br from-emerald-500/6 to-transparent"
                                         : "border-border"
@@ -1142,18 +1303,25 @@ function IntegrationsContent() {
                                     >
                                         <Plug size={18} />
                                     </div>
-                                    {connected ? (
-                                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-50 text-emerald-800 border border-emerald-300">
-                                            <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
-                                            {connectionCount > 1
-                                                ? `${connectionCount} connected`
-                                                : "Connected"}
-                                        </span>
-                                    ) : (
-                                        <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold bg-surface-2 text-foreground-muted border border-border">
-                                            Disconnected
-                                        </span>
-                                    )}
+                                    <div className="flex items-center gap-1.5">
+                                        {!connected && isOneClickReady && (
+                                            <span className="inline-flex items-center rounded-full bg-sky-500/10 border border-sky-500/30 px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-wide text-sky-700 dark:text-sky-300">
+                                                1-click
+                                            </span>
+                                        )}
+                                        {connected ? (
+                                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-50 text-emerald-800 border border-emerald-300">
+                                                <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
+                                                {connectionCount > 1
+                                                    ? `${connectionCount} connected`
+                                                    : "Connected"}
+                                            </span>
+                                        ) : (
+                                            <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold bg-surface-2 text-foreground-muted border border-border">
+                                                Disconnected
+                                            </span>
+                                        )}
+                                    </div>
                                 </div>
                                 <p className="mt-3 text-[10px] font-semibold uppercase tracking-wide text-foreground-muted">
                                     {CATEGORY_LABELS[item.category]}
@@ -1161,7 +1329,7 @@ function IntegrationsContent() {
                                 <h3 className="mt-0.5 text-sm font-bold text-foreground group-hover:text-accent transition-colors">
                                     {item.name}
                                 </h3>
-                                <p className="mt-1.5 text-xs text-foreground-muted line-clamp-2 leading-relaxed">
+                                <p className="mt-1.5 text-xs text-foreground-muted line-clamp-2 leading-relaxed flex-1">
                                     {item.description}
                                 </p>
                                 {connected && conn?.lastStatus && (
@@ -1169,13 +1337,52 @@ function IntegrationsContent() {
                                         Status: {conn.lastStatus}
                                     </p>
                                 )}
-                                <div className="mt-3 flex items-center justify-between gap-2 pt-2 border-t border-border/70">
+                                <div className="mt-3 flex items-center justify-between gap-2 pt-2.5 border-t border-border/70">
                                     <DirectionBadge directions={item.directions} />
-                                    <span className="text-[11px] text-accent font-semibold">
-                                        {connected ? "Manage" : "Connect"} →
-                                    </span>
+                                    <div className="flex items-center gap-1.5" onClick={(e) => e.stopPropagation()}>
+                                        {linkMeta && (
+                                            <a
+                                                href={connected ? linkMeta.appUrl : linkMeta.setupUrl}
+                                                target="_blank"
+                                                rel="noopener noreferrer"
+                                                title={connected ? linkMeta.appLabel : linkMeta.setupLabel}
+                                                aria-label={connected ? linkMeta.appLabel : linkMeta.setupLabel}
+                                                className="inline-flex items-center justify-center rounded-lg border border-border bg-white dark:bg-surface p-1.5 text-foreground-muted hover:text-sky-700 hover:border-sky-600/50 transition"
+                                            >
+                                                <ExternalLink size={12} />
+                                            </a>
+                                        )}
+                                        {!connected && (
+                                            <button
+                                                type="button"
+                                                onClick={() => openPanel(item, "guide")}
+                                                title="View setup guide"
+                                                aria-label={`Guide for ${item.name}`}
+                                                className="inline-flex items-center justify-center rounded-lg border border-border bg-white dark:bg-surface px-2 py-1 text-[11px] font-medium text-foreground-muted hover:text-foreground hover:border-sky-600/40 transition"
+                                            >
+                                                Guide
+                                            </button>
+                                        )}
+                                        <button
+                                            type="button"
+                                            disabled={isBusyConnecting}
+                                            onClick={() =>
+                                                connected
+                                                    ? openPanel(item, "status")
+                                                    : void handleCardConnect(item)
+                                            }
+                                            className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-semibold transition ${
+                                                connected
+                                                    ? "border border-emerald-500/30 bg-emerald-500/10 text-emerald-800 dark:text-emerald-300 hover:bg-emerald-500/15"
+                                                    : "bg-sky-700 text-white hover:bg-sky-800"
+                                            } disabled:opacity-60`}
+                                        >
+                                            {isBusyConnecting && <Loader2 size={11} className="animate-spin" />}
+                                            {connected ? "Manage" : "Connect"}
+                                        </button>
+                                    </div>
                                 </div>
-                            </button>
+                            </div>
                         );
                     })}
                 </div>
@@ -1205,12 +1412,34 @@ function IntegrationsContent() {
                                                 Not connected
                                             </span>
                                         )}
+                                        {INTEGRATION_LINKS[activeItem.id] && (
+                                            <a
+                                                href={
+                                                    isConnected
+                                                        ? INTEGRATION_LINKS[activeItem.id].appUrl
+                                                        : INTEGRATION_LINKS[activeItem.id].setupUrl
+                                                }
+                                                target="_blank"
+                                                rel="noopener noreferrer"
+                                                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold border border-border bg-white text-sky-700 hover:border-sky-600/50 transition"
+                                            >
+                                                {isConnected
+                                                    ? INTEGRATION_LINKS[activeItem.id].appLabel
+                                                    : "Setup portal"}
+                                                <ExternalLink size={9} />
+                                            </a>
+                                        )}
                                     </div>
                                     <div className="mt-1.5">
                                         <DirectionBadge directions={activeItem.directions} />
                                     </div>
                                 </div>
-                                <button type="button" onClick={closePanel} className="btn-ghost rounded-lg p-2 shrink-0">
+                                <button
+                                    type="button"
+                                    aria-label="Close drawer"
+                                    onClick={closePanel}
+                                    className="btn-ghost rounded-lg p-2 shrink-0"
+                                >
                                     <X size={18} />
                                 </button>
                             </div>
@@ -1274,6 +1503,28 @@ function IntegrationsContent() {
                                             </p>
                                         </div>
 
+                                        <IntegrationQuickConnect
+                                            providerId={activeItem.id}
+                                            providerName={activeItem.name}
+                                            oauthStatus={oauthStatuses?.providers[activeItem.id] || null}
+                                            slackInteractivityUrl={oauthStatuses?.slackInteractivityUrl || null}
+                                            connectionId={editingConnectionId || activeConn?.connectionId || null}
+                                            isConnected={isConnected}
+                                            onOAuthConnected={(p) => void handleOAuthConnected(p)}
+                                            onOAuthError={(msg) => setError(msg)}
+                                        />
+
+                                        {isErpProvider(activeItem.id) && !isConnected && getProviderCapabilities(activeItem.id).erpWriteBack && (
+                                            <div className="rounded-2xl border border-sky-500/25 bg-sky-500/5 px-4 py-3 text-xs text-foreground-muted leading-relaxed">
+                                                <p className="font-semibold text-foreground mb-0.5">
+                                                    ERP write-back ready once connected
+                                                </p>
+                                                <p>
+                                                    Save credentials here to unlock Finance &amp; Procurement lookup, draft bills, POs, and approval-gated posting.
+                                                </p>
+                                            </div>
+                                        )}
+
                                         <ol className="space-y-3">
                                             {activeItem.guideSteps.map((step, i) => (
                                                 <li
@@ -1329,6 +1580,18 @@ function IntegrationsContent() {
                                                 </div>
                                             </div>
                                         </div>
+
+                                        <IntegrationQuickConnect
+                                            providerId={activeItem.id}
+                                            providerName={activeItem.name}
+                                            oauthStatus={oauthStatuses?.providers[activeItem.id] || null}
+                                            slackInteractivityUrl={oauthStatuses?.slackInteractivityUrl || null}
+                                            connectionId={editingConnectionId || activeConn?.connectionId || null}
+                                            isConnected={isConnected}
+                                            onOAuthConnected={(p) => void handleOAuthConnected(p)}
+                                            onOAuthError={(msg) => setError(msg)}
+                                            compact
+                                        />
 
                                         <div className="rounded-2xl border border-border bg-white p-4 space-y-4">
                                             {activeItem.fields
@@ -1560,6 +1823,17 @@ function IntegrationsContent() {
                                                         <p className="text-xs text-foreground-muted mt-1 leading-relaxed">
                                                             {testResult.message}
                                                         </p>
+                                                        {!testResult.ok && INTEGRATION_LINKS[activeItem.id]?.errorHelpUrl && (
+                                                            <a
+                                                                href={INTEGRATION_LINKS[activeItem.id].errorHelpUrl}
+                                                                target="_blank"
+                                                                rel="noopener noreferrer"
+                                                                className="mt-2 inline-flex items-center gap-1 text-xs font-semibold text-rose-800 hover:underline"
+                                                            >
+                                                                {INTEGRATION_LINKS[activeItem.id].errorHelpLabel || "Open setup settings"}
+                                                                <ExternalLink size={11} />
+                                                            </a>
+                                                        )}
                                                     </div>
                                                 </div>
                                             ) : (
@@ -1567,15 +1841,32 @@ function IntegrationsContent() {
                                                     No test run yet. Click <strong className="text-foreground">Run test</strong> to validate saved fields.
                                                 </p>
                                             )}
-                                            <button
-                                                type="button"
-                                                onClick={test}
-                                                disabled={testing}
-                                                className="mt-3 w-full btn-secondary rounded-xl px-4 py-2.5 text-sm inline-flex items-center justify-center gap-2 disabled:opacity-50"
-                                            >
-                                                {testing ? <Loader2 size={14} className="animate-spin" /> : <Activity size={14} />}
-                                                {testing ? "Testing…" : "Run test"}
-                                            </button>
+                                            <div className="mt-3 flex flex-col sm:flex-row gap-2">
+                                                <button
+                                                    type="button"
+                                                    onClick={test}
+                                                    disabled={testing}
+                                                    className="flex-1 btn-secondary rounded-xl px-4 py-2.5 text-sm inline-flex items-center justify-center gap-2 disabled:opacity-50"
+                                                >
+                                                    {testing ? <Loader2 size={14} className="animate-spin" /> : <Activity size={14} />}
+                                                    {testing ? "Testing…" : "Run test"}
+                                                </button>
+                                                {activeConn.config?.oauthFamily && activeConn.config.oauthFamily !== "slack" && (
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => void handleRefreshOAuthToken(activeConn.connectionId)}
+                                                        disabled={refreshingToken}
+                                                        className="btn-secondary rounded-xl px-4 py-2.5 text-sm inline-flex items-center justify-center gap-2 disabled:opacity-50"
+                                                    >
+                                                        {refreshingToken ? (
+                                                            <Loader2 size={14} className="animate-spin" />
+                                                        ) : (
+                                                            <RefreshCw size={14} />
+                                                        )}
+                                                        Refresh OAuth token
+                                                    </button>
+                                                )}
+                                            </div>
                                         </div>
 
                                         {/* Saved details */}

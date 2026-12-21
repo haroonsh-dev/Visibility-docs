@@ -84,6 +84,7 @@ export default function TriggersPage() {
     const [notice, setNotice] = useState<string | null>(null);
 
     const [modalOpen, setModalOpen] = useState(false);
+    const [templatesOpen, setTemplatesOpen] = useState(false);
     const [editing, setEditing] = useState<AgentTrigger | null>(null);
     const [form, setForm] = useState<FormState>(EMPTY_FORM);
     const [saving, setSaving] = useState(false);
@@ -120,6 +121,18 @@ export default function TriggersPage() {
             cancelled = true;
         };
     }, []);
+
+    useEffect(() => {
+        if (!modalOpen && !templatesOpen) return;
+        const onKeyDown = (e: KeyboardEvent) => {
+            if (e.key === "Escape") {
+                if (modalOpen) setModalOpen(false);
+                if (templatesOpen) setTemplatesOpen(false);
+            }
+        };
+        window.addEventListener("keydown", onKeyDown);
+        return () => window.removeEventListener("keydown", onKeyDown);
+    }, [modalOpen, templatesOpen]);
 
     const summary = useMemo(() => {
         return {
@@ -304,14 +317,48 @@ export default function TriggersPage() {
                 title="Automations"
                 subtitle="Schedule recurring agents or react to newly processed documents. New triggers start in Shadow (Dry-Run) mode."
                 actions={
-                    <button
-                        type="button"
-                        onClick={() => openCreate()}
-                        className="inline-flex items-center gap-1.5 rounded-xl bg-sky-700 px-4 py-2 text-sm font-semibold text-white shadow-sm hover:bg-sky-800 transition cursor-pointer"
-                    >
-                        <Plus size={15} />
-                        New Trigger
-                    </button>
+                    <div className="flex items-center gap-2 relative">
+                        {templates.length > 0 && (
+                            <div className="relative">
+                                <button
+                                    type="button"
+                                    onClick={() => setTemplatesOpen((v) => !v)}
+                                    className="inline-flex items-center gap-1.5 rounded-xl border border-border bg-white dark:bg-surface px-3.5 py-2 text-sm font-semibold text-foreground hover:border-sky-600/50 hover:text-sky-700 transition cursor-pointer"
+                                >
+                                    <Zap size={14} />
+                                    Templates
+                                </button>
+                                {templatesOpen && (
+                                    <div className="absolute right-0 mt-2 w-72 rounded-2xl border border-border bg-white dark:bg-surface shadow-xl p-1.5 z-40 space-y-0.5">
+                                        {templates.map((tpl) => (
+                                            <button
+                                                key={tpl.id}
+                                                type="button"
+                                                onClick={() => {
+                                                    setTemplatesOpen(false);
+                                                    openCreate(tpl);
+                                                }}
+                                                className="w-full text-left rounded-xl px-3 py-2 hover:bg-surface-2 transition cursor-pointer"
+                                            >
+                                                <p className="text-xs font-semibold text-foreground">{tpl.name}</p>
+                                                <p className="text-[11px] text-foreground-muted line-clamp-1 mt-0.5">
+                                                    {tpl.description}
+                                                </p>
+                                            </button>
+                                        ))}
+                                    </div>
+                                )}
+                            </div>
+                        )}
+                        <button
+                            type="button"
+                            onClick={() => openCreate()}
+                            className="inline-flex items-center gap-1.5 rounded-xl bg-sky-700 px-4 py-2 text-sm font-semibold text-white shadow-sm hover:bg-sky-800 transition cursor-pointer"
+                        >
+                            <Plus size={15} />
+                            New Trigger
+                        </button>
+                    </div>
                 }
             />
 

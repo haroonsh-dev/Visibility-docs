@@ -441,7 +441,7 @@ export const INTEGRATION_CATALOG: IntegrationCatalogItem[] = [
             "POST a sample invoice PDF, then confirm it appears under Documents and Finance → Connected systems."
         ),
         setupNotes:
-            "Live ERP write-back enabled: Finance & Procurement Action Mode agents can run erp.lookup_vendor, erp.lookup_po, erp.get_payment_status, erp.create_draft_bill, and erp.create_purchase_order with duplicate invoice protection. Posting (erp.post_vendor_bill) always pauses for approval.",
+            "ERP write-back supported: once connected, Finance & Procurement Action Mode agents can run erp.lookup_vendor, erp.lookup_po, erp.get_payment_status, erp.create_draft_bill, and erp.create_purchase_order with duplicate invoice protection. Posting (erp.post_vendor_bill) always pauses for approval.",
     },
     {
         id: "sap",
@@ -470,7 +470,7 @@ export const INTEGRATION_CATALOG: IntegrationCatalogItem[] = [
             "Trigger one invoice export to the push URL and verify Documents + Finance workspace."
         ),
         setupNotes:
-            "Live ERP write-back enabled: Finance & Procurement Action Mode agents can look up BusinessPartners/PurchaseOrders, create draft AP invoices (Drafts), and create POs with duplicate checks. Saving draft to posted document requires human approval.",
+            "ERP write-back supported: once connected, Finance & Procurement Action Mode agents can look up BusinessPartners/PurchaseOrders, create draft AP invoices (Drafts), and create POs with duplicate checks. Saving draft to posted document requires human approval.",
     },
     {
         id: "quickbooks",
@@ -493,7 +493,7 @@ export const INTEGRATION_CATALOG: IntegrationCatalogItem[] = [
             "Run Test connection to verify live QBO API reachability, then use Finance Action Mode."
         ),
         setupNotes:
-            "Live ERP write-back enabled via QuickBooks Online REST v3 (minorversion 73) with duplicate DocNumber protection and reversible Undo delete support.",
+            "ERP write-back supported via QuickBooks Online REST v3 (minorversion 73) with duplicate DocNumber protection and reversible Undo delete support.",
     },
     {
         id: "xero",
@@ -516,7 +516,7 @@ export const INTEGRATION_CATALOG: IntegrationCatalogItem[] = [
             "Click Test connection to confirm Xero tenant access, then draft bills in Finance Action Mode."
         ),
         setupNotes:
-            "Live ERP write-back enabled via Xero API v2 with duplicate InvoiceNumber guard, approval-gated AUTHORISED posting, and draft void Undo support.",
+            "ERP write-back supported via Xero API v2 with duplicate InvoiceNumber guard, approval-gated AUTHORISED posting, and draft void Undo support.",
     },
     {
         id: "docusign",
