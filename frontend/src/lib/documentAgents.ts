@@ -73,6 +73,13 @@ export const DOC_TYPE_TO_AGENT: Record<string, string> = {
     ncr_letter: "compliance_agent",
     capa_letter: "compliance_agent",
     certificate_of_compliance: "compliance_agent",
+    // Marketing
+    campaign_brief: "marketing_agent",
+    brand_guideline: "marketing_agent",
+    ad_report: "marketing_agent",
+    press_release: "marketing_agent",
+    content_calendar: "marketing_agent",
+    marketing_report: "marketing_agent",
     other: "other_agent",
 };
 
@@ -83,6 +90,7 @@ export const AGENT_OPTIONS = [
     { value: "hr_agent", label: "HR Agent" },
     { value: "legal_agent", label: "Legal Agent" },
     { value: "compliance_agent", label: "Compliance Agent" },
+    { value: "marketing_agent", label: "Marketing Agent" },
     { value: "other_agent", label: "Other Agent" },
 ];
 
@@ -93,6 +101,7 @@ export const ANALYTICS_AGENT_IDS = [
     "compliance_agent",
     "procurement_agent",
     "legal_agent",
+    "marketing_agent",
     "other_agent",
 ] as const;
 
@@ -170,6 +179,12 @@ export const AGENT_CHART_CAPABILITIES: Record<string, string[]> = {
         "Synced contracts / NDAs (integrations)",
         "Open-task playbook (process until done)",
     ],
+    marketing_agent: [
+        "HubSpot contact & deal lookup/updates",
+        "Campaign brief drafts in Notion",
+        "Approval-gated campaign email dispatch",
+        "Weekly campaign & pipeline automations",
+    ],
     other_agent: [
         "Document type mix for scoped files",
         "Synced integration records",
@@ -184,6 +199,7 @@ export const AGENT_SKILLS: Record<string, string[]> = {
     legal_agent: AGENT_CHART_CAPABILITIES.legal_agent,
     procurement_agent: AGENT_CHART_CAPABILITIES.procurement_agent,
     compliance_agent: AGENT_CHART_CAPABILITIES.compliance_agent,
+    marketing_agent: AGENT_CHART_CAPABILITIES.marketing_agent,
     other_agent: AGENT_CHART_CAPABILITIES.other_agent,
 };
 

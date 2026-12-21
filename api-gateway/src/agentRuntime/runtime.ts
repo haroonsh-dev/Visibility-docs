@@ -71,6 +71,7 @@ const AGENT_LABELS: Record<string, string> = {
     compliance_agent: 'Compliance Agent',
     procurement_agent: 'Procurement Agent',
     legal_agent: 'Legal Agent',
+    marketing_agent: 'Marketing Agent',
     other_agent: 'General Document Agent',
 };
 

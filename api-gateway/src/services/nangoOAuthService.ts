@@ -22,6 +22,8 @@ export const NANGO_PROVIDER_KEY_MAP: Record<string, string> = {
     xero: 'xero',
     docusign: 'docusign',
     pandadoc: 'pandadoc',
+    hubspot: 'hubspot',
+    notion: 'notion',
     google_drive: 'google-drive',
     email_inbox: 'google-mail',
     onedrive: 'microsoft',

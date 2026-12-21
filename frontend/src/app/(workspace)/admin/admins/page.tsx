@@ -13,6 +13,7 @@ import {
     FileQuestion,
     KeyRound,
     Loader2,
+    Megaphone,
     Pencil,
     Plus,
     RefreshCw,
@@ -68,6 +69,13 @@ const AVAILABLE_AGENTS = [
         description: "Audit trails, regulatory adherence, standards check",
         icon: ShieldCheck,
         color: "text-teal-400 bg-teal-500/10 border-teal-500/30",
+    },
+    {
+        id: "marketing_agent",
+        label: "Marketing Agent",
+        description: "Campaign briefs, HubSpot CRM, Notion drafts, approved sends",
+        icon: Megaphone,
+        color: "text-pink-500 bg-pink-500/10 border-pink-500/30",
     },
     {
         id: "other_agent",

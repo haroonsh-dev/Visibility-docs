@@ -130,6 +130,10 @@ function defaultRecommendations(
             { id: "r-risk", title: "Review contract risk", impact: "high", prompt: "Chart risk flags by document", chartView: "risk" },
             { id: "r-clauses", title: "Clause coverage", impact: "medium", chartView: "clauses" },
         ],
+        marketing_agent: [
+            { id: "r-deals", title: "Review HubSpot deals", impact: "high", prompt: "Search HubSpot deals and summarize pipeline status" },
+            { id: "r-brief", title: "Draft campaign brief", impact: "medium", prompt: "Draft a campaign brief page in Notion from my latest marketing documents" },
+        ],
         other_agent: [
             { id: "r-mix", title: "Document type mix", impact: "medium", chartView: "doc_mix" },
             { id: "r-search", title: "Cross-document search", impact: "medium", prompt: "Summarize my uploaded documents" },
@@ -277,6 +281,7 @@ export function derivePendingActions(
             compliance_agent: "Generate compliance report",
             procurement_agent: "Summarize open purchase orders",
             legal_agent: "Summarize contract risk across portfolio",
+            marketing_agent: "Summarize marketing campaign briefs and pipeline status",
             other_agent: "Summarize my documents",
         };
         actions.push({
@@ -330,6 +335,13 @@ export const AGENT_WORKFLOW_STEPS: Record<
         { label: "Extract", detail: "Clauses, risk, obligations" },
         { label: "Analyze", detail: "Risk and clause mix" },
         { label: "Act", detail: "Flags, summaries, chat" },
+    ],
+    marketing_agent: [
+        { label: "Ingest", detail: "Upload briefs, ad reports, or connect HubSpot" },
+        { label: "Classify", detail: "Campaign briefs, guidelines, reports" },
+        { label: "Draft", detail: "Create briefs & memos in Notion" },
+        { label: "Sync CRM", detail: "Update HubSpot contacts, deals & notes" },
+        { label: "Send", detail: "Approval-gated campaign emails" },
     ],
     other_agent: [
         { label: "Ingest", detail: "Upload any document type" },

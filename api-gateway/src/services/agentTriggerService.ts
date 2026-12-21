@@ -92,6 +92,34 @@ export const STARTER_TRIGGER_TEMPLATES = [
             'Inspect ingested email attachment {{documentId}} ({{filename}}). Look up the vendor and matching PO in the connected ERP, flag duplicates or variances, and propose a draft vendor bill.',
         shadowMode: true,
     },
+    {
+        id: 'marketing_brief_hubspot_weekly',
+        name: 'Weekly Campaign Brief → Notion & HubSpot Check',
+        description: 'Reviews recent marketing docs, drafts a weekly summary page in Notion, and checks HubSpot deals.',
+        agentId: 'marketing_agent',
+        triggerType: 'schedule' as const,
+        schedule: 'weekly' as const,
+        runAtUtc: '10:00',
+        dayOfWeek: 1,
+        documentClassifications: [],
+        goalPrompt:
+            'Search recent campaign briefs and ad reports, review open HubSpot deals, and draft a concise weekly marketing status page in Notion.',
+        shadowMode: true,
+    },
+    {
+        id: 'stripe_overdue_invoices_daily',
+        name: 'Daily Stripe Unpaid Invoice Check',
+        description: 'Lists open/overdue Stripe invoices and flags follow-up actions in HubSpot notes.',
+        agentId: 'finance_agent',
+        triggerType: 'schedule' as const,
+        schedule: 'daily' as const,
+        runAtUtc: '09:30',
+        dayOfWeek: 1,
+        documentClassifications: [],
+        goalPrompt:
+            'List open Stripe invoices, look up matching HubSpot contacts, and summarize accounts that need payment follow-up.',
+        shadowMode: true,
+    },
 ];
 
 function parseHourMinute(runAtUtc?: string): { hour: number; minute: number } {

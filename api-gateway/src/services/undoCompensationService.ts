@@ -17,6 +17,8 @@ import Document from '../models/Document';
 import { recordActivity } from './activityLog';
 import type { AuthUser } from './accessScope';
 import { erpVoidDraftObject, resolveErpConnection } from './erpWriteBackAdapters';
+import IntegrationConnection from '../models/IntegrationConnection';
+import { stripeDeleteOrVoidInvoice } from './stripeService';
 
 const UNDO_TTL_MS = 7 * 24 * 60 * 60 * 1000; // 7 days
 
@@ -25,6 +27,7 @@ const REVERSIBLE_TOOLS = new Set([
     'erp.create_purchase_order',
     'legal.create_renewal_reminders',
     'legal.export_redline_docx',
+    'stripe.create_draft_invoice',
     'workflow.approve',
 ]);
 
@@ -108,6 +111,15 @@ export async function recordUndoSnapshot(params: {
             documentId,
             previousStatus: params.beforeSnapshot?.status || 'ready',
             previousWorkflowExecution: params.beforeSnapshot?.workflowExecution ?? null,
+        };
+    } else if (params.toolName === 'stripe.create_draft_invoice') {
+        const invoiceId = String(params.outputData.invoiceId || '');
+        if (!invoiceId) return null;
+        title = `Delete draft Stripe invoice ${invoiceId}`;
+        payload = {
+            kind: 'stripe_void',
+            invoiceId,
+            connectionId: params.outputData.connectionId || params.args.connectionId || null,
         };
     }
 
@@ -219,6 +231,18 @@ export async function executeUndoAction(params: {
             doc.markModified('metadata');
             await doc.save();
             message = `Restored workflow state for ${doc.originalFilename}.`;
+        } else if (p.kind === 'stripe_void') {
+            const stripeQuery: Record<string, unknown> = {
+                organizationId: existing.organizationId,
+                providerId: 'stripe',
+                isActive: true,
+            };
+            if (p.connectionId) stripeQuery.connectionId = String(p.connectionId);
+            const conn = await IntegrationConnection.findOne(stripeQuery).sort({ updatedAt: -1 });
+            if (!conn) throw new Error('Active Stripe connection not found for Undo.');
+            const res = await stripeDeleteOrVoidInvoice(conn, String(p.invoiceId || ''));
+            if (!res.ok) throw new Error(res.note);
+            message = res.note;
         } else {
             throw new Error(`Unknown compensation kind: ${String(p.kind)}`);
         }

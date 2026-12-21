@@ -30,6 +30,10 @@ const EMPTY_HERO: Record<AnalyticsAgentId, { title: string; subtitle: string }> 
         title: "Procurement control",
         subtitle: "Upload POs and supplier invoices for spend and match analytics",
     },
+    marketing_agent: {
+        title: "Marketing hub",
+        subtitle: "Sync HubSpot leads & deals, draft Notion briefs, and approve campaign sends",
+    },
     other_agent: {
         title: "Document intelligence",
         subtitle: "Upload any files — ask for summaries, mixes, and cross-doc insights",

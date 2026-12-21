@@ -2,6 +2,7 @@ import type { AnalyticsAgentId } from "@/lib/documentAgents";
 import {
     Briefcase,
     FileQuestion,
+    Megaphone,
     MessageSquare,
     Scale,
     ShieldCheck,
@@ -61,6 +62,14 @@ export const AGENT_WORKSPACE_META: Record<AnalyticsAgentId, AgentWorkspaceMeta> 
         accent: "#ea580c",
         accentMuted: "rgba(234,88,12,0.08)",
     },
+    marketing_agent: {
+        id: "marketing_agent",
+        shortName: "Marketing",
+        tagline: "Campaign briefs, HubSpot CRM leads & deals, Notion drafts & approved sends",
+        icon: Megaphone,
+        accent: "#db2777",
+        accentMuted: "rgba(219,39,119,0.1)",
+    },
     other_agent: {
         id: "other_agent",
         shortName: "General",
@@ -102,6 +111,12 @@ export const AGENT_QUICK_ASKS: Record<AnalyticsAgentId, string[]> = {
         "Chart spend by supplier",
         "Process open tasks until done",
         "List unmatched POs",
+    ],
+    marketing_agent: [
+        "Find HubSpot contacts",
+        "Review open HubSpot deals",
+        "Draft a campaign brief in Notion",
+        "Summarize marketing docs",
     ],
     other_agent: [
         "Show synced records",
@@ -244,6 +259,32 @@ export const AGENT_POWER_ACTIONS: Record<
             label: "Process open tasks",
             prompt: "Process open tasks until done",
             description: "PO follow-up loop",
+        },
+    ],
+    marketing_agent: [
+        {
+            id: "hubspot_deals",
+            label: "Open deals",
+            prompt: "Search HubSpot deals and summarize pipeline status",
+            description: "Live CRM pipeline check",
+        },
+        {
+            id: "notion_brief",
+            label: "Draft brief",
+            prompt: "Draft a campaign brief page in Notion from my latest marketing documents",
+            description: "Creates draft page in Notion",
+        },
+        {
+            id: "crm_note",
+            label: "Log CRM note",
+            prompt: "Look up a HubSpot contact and log a campaign follow-up note",
+            description: "Updates HubSpot timeline",
+        },
+        {
+            id: "campaign_send",
+            label: "Send campaign",
+            prompt: "Draft a campaign announcement email and submit it for approval before sending",
+            description: "Approval-gated dispatch",
         },
     ],
     other_agent: [

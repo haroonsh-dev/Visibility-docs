@@ -266,6 +266,7 @@ export const AGENT_CHART_SHORTCUTS: Record<
         { label: "PO status", view: "po_status" },
         { label: "3-way match", view: "po_match" },
     ],
+    marketing_agent: [{ label: "Doc mix", view: "doc_mix" }],
     other_agent: [{ label: "Doc mix", view: "doc_mix" }],
 };
 

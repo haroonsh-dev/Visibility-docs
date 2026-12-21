@@ -55,6 +55,7 @@ export const TRIGGER_AGENT_OPTIONS = [
     { id: "hr_agent", label: "HR" },
     { id: "compliance_agent", label: "Compliance" },
     { id: "legal_agent", label: "Legal" },
+    { id: "marketing_agent", label: "Marketing" },
     { id: "other_agent", label: "General" },
 ] as const;
 

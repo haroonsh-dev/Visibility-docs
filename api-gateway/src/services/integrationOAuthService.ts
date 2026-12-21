@@ -42,6 +42,8 @@ export const PROVIDER_TO_OAUTH_FAMILY: Record<string, OAuthFamily> = {
     xero: 'xero',
     docusign: 'docusign',
     pandadoc: 'pandadoc',
+    hubspot: 'hubspot',
+    notion: 'notion',
 };
 
 export function getOAuthFamilyForProvider(
@@ -182,6 +184,37 @@ export function getOAuthFamilySpec(family: OAuthFamily): OAuthFamilySpec {
                 usesBasicTokenAuth: false,
                 setupPortalUrl: 'https://app.pandadoc.com/a/#/settings/integrations/developer',
                 appUrl: 'https://app.pandadoc.com',
+            };
+        case 'hubspot':
+            return {
+                family: 'hubspot',
+                displayName: 'HubSpot',
+                clientIdEnv: 'HUBSPOT_CLIENT_ID',
+                clientSecretEnv: 'HUBSPOT_CLIENT_SECRET',
+                authorizeUrl: process.env.HUBSPOT_OAUTH_AUTHORIZE_URL || 'https://app.hubspot.com/oauth/authorize',
+                tokenUrl: process.env.HUBSPOT_OAUTH_TOKEN_URL || 'https://api.hubapi.com/oauth/v1/token',
+                scopes: ['crm.objects.contacts.read', 'crm.objects.contacts.write', 'crm.objects.deals.read', 'crm.objects.deals.write'],
+                scopeSeparator: ' ',
+                usesPkce: false,
+                usesBasicTokenAuth: false,
+                setupPortalUrl: 'https://app.hubspot.com/developer-projects',
+                appUrl: 'https://app.hubspot.com',
+            };
+        case 'notion':
+            return {
+                family: 'notion',
+                displayName: 'Notion',
+                clientIdEnv: 'NOTION_CLIENT_ID',
+                clientSecretEnv: 'NOTION_CLIENT_SECRET',
+                authorizeUrl: process.env.NOTION_OAUTH_AUTHORIZE_URL || 'https://api.notion.com/v1/oauth/authorize',
+                tokenUrl: process.env.NOTION_OAUTH_TOKEN_URL || 'https://api.notion.com/v1/oauth/token',
+                scopes: [],
+                scopeSeparator: ' ',
+                usesPkce: false,
+                usesBasicTokenAuth: true,
+                extraAuthorizeParams: { owner: 'user' },
+                setupPortalUrl: 'https://www.notion.so/profile/integrations',
+                appUrl: 'https://www.notion.so',
             };
     }
 }
@@ -355,7 +388,9 @@ export async function createOAuthAuthorizeUrl(params: {
     url.searchParams.set('response_type', 'code');
     url.searchParams.set('client_id', clientId);
     url.searchParams.set('redirect_uri', callbackUrl);
-    url.searchParams.set('scope', spec.scopes.join(spec.scopeSeparator));
+    if (spec.scopes.length > 0) {
+        url.searchParams.set('scope', spec.scopes.join(spec.scopeSeparator));
+    }
     url.searchParams.set('state', state);
     if (pkce) {
         url.searchParams.set('code_challenge', pkce.challenge);
@@ -400,19 +435,32 @@ async function exchangeAuthorizationCode(params: {
     }
 
     const headers: Record<string, string> = {
-        'Content-Type': 'application/x-www-form-urlencoded',
         Accept: 'application/json',
     };
 
     if (params.spec.usesBasicTokenAuth) {
         const basic = Buffer.from(`${clientId}:${clientSecret}`).toString('base64');
         headers.Authorization = `Basic ${basic}`;
-    } else {
-        body.set('client_id', clientId);
-        body.set('client_secret', clientSecret);
     }
 
-    const res = await axios.post(params.spec.tokenUrl, body.toString(), {
+    let requestBody: string;
+    if (params.spec.family === 'notion') {
+        headers['Content-Type'] = 'application/json';
+        requestBody = JSON.stringify({
+            grant_type: 'authorization_code',
+            code: params.code,
+            redirect_uri: params.redirectUri,
+        });
+    } else {
+        headers['Content-Type'] = 'application/x-www-form-urlencoded';
+        if (!params.spec.usesBasicTokenAuth) {
+            body.set('client_id', clientId);
+            body.set('client_secret', clientSecret);
+        }
+        requestBody = body.toString();
+    }
+
+    const res = await axios.post(params.spec.tokenUrl, requestBody, {
         headers,
         timeout: 20_000,
     });

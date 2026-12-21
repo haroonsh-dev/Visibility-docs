@@ -51,6 +51,21 @@ import {
     resolveErpConnection,
 } from '../services/erpWriteBackAdapters';
 import { sendDocumentForEsignature } from '../services/esignService';
+import {
+    hubspotCreateDeal,
+    hubspotLogNote,
+    hubspotLookupContact,
+    hubspotLookupDeal,
+    hubspotUpsertContact,
+} from '../services/hubspotService';
+import {
+    stripeCreateDraftInvoice,
+    stripeGetPaymentStatus,
+    stripeListInvoices,
+    stripeLookupCustomer,
+    stripeSendInvoice,
+} from '../services/stripeService';
+import { notionCreatePage, notionSearchPages } from '../services/notionService';
 import { saveRedlineDocxFile } from '../services/docxRedlineService';
 import {
     checkCalendarAvailability,
@@ -88,6 +103,27 @@ export function toolToLlmSpec(tool: ToolDefinition): LlmToolSpec {
 function truncate(text: string, max = 3500): string {
     if (text.length <= max) return text;
     return `${text.slice(0, max)}\n[Truncated ${text.length - max} chars]`;
+}
+
+async function resolveProviderConn(
+    organizationId: string,
+    providerId: string,
+    connectionId?: string
+) {
+    const query: Record<string, unknown> = {
+        organizationId,
+        providerId,
+        isActive: true,
+    };
+    if (connectionId) query.connectionId = connectionId;
+    const conn = await IntegrationConnection.findOne(query).sort({ updatedAt: -1 });
+    if (!conn) {
+        throw Object.assign(
+            new Error(`No active ${providerId} connection found. Connect ${providerId} in Settings → Integrations first.`),
+            { statusCode: 400 }
+        );
+    }
+    return conn;
 }
 
 export const AGENT_TOOL_REGISTRY: ToolDefinition[] = [
@@ -1413,6 +1449,382 @@ export const AGENT_TOOL_REGISTRY: ToolDefinition[] = [
             return {
                 summary: `Dispatched "${args.subject}" via ${result.provider} (envelope ${result.envelopeId}, status: ${result.status}).`,
                 data: result,
+            };
+        },
+    }),
+
+    // =========================================================================
+    // Batch 1 — HubSpot CRM, Stripe Finance, Notion & Marketing Tools
+    // =========================================================================
+    defineTool({
+        name: 'crm.lookup_contact',
+        description: 'Search HubSpot CRM contacts by email, name, or company.',
+        agentIds: ['marketing_agent', 'finance_agent', 'legal_agent', 'procurement_agent', 'hr_agent'],
+        riskTier: 'read',
+        requiredPermission: PERMISSIONS.PAGE_INTEGRATIONS,
+        schema: z.object({
+            query: z.string().min(1),
+            limit: z.number().int().min(1).max(25).optional(),
+            connectionId: z.string().optional(),
+        }),
+        preview: (args) => ({
+            title: `Search HubSpot contacts: "${args.query}"`,
+            summary: { query: args.query },
+        }),
+        execute: async (args, ctx): Promise<ToolExecutionOutput> => {
+            const conn = await resolveProviderConn(ctx.organizationId, 'hubspot', args.connectionId);
+            const contacts = await hubspotLookupContact(conn, args.query, args.limit);
+            return {
+                summary: `Found ${contacts.length} HubSpot contact(s) matching "${args.query}".`,
+                data: { contacts },
+            };
+        },
+    }),
+
+    defineTool({
+        name: 'crm.lookup_deal',
+        description: 'Search HubSpot CRM deals by name or reference.',
+        agentIds: ['marketing_agent', 'finance_agent', 'legal_agent', 'procurement_agent'],
+        riskTier: 'read',
+        requiredPermission: PERMISSIONS.PAGE_INTEGRATIONS,
+        schema: z.object({
+            query: z.string().min(1),
+            limit: z.number().int().min(1).max(25).optional(),
+            connectionId: z.string().optional(),
+        }),
+        preview: (args) => ({
+            title: `Search HubSpot deals: "${args.query}"`,
+            summary: { query: args.query },
+        }),
+        execute: async (args, ctx): Promise<ToolExecutionOutput> => {
+            const conn = await resolveProviderConn(ctx.organizationId, 'hubspot', args.connectionId);
+            const deals = await hubspotLookupDeal(conn, args.query, args.limit);
+            return {
+                summary: `Found ${deals.length} HubSpot deal(s) matching "${args.query}".`,
+                data: { deals },
+            };
+        },
+    }),
+
+    defineTool({
+        name: 'crm.upsert_contact',
+        description: 'Create or update a HubSpot CRM contact by email.',
+        agentIds: ['marketing_agent', 'finance_agent', 'legal_agent'],
+        riskTier: 'low_risk_mutate',
+        requiredPermission: PERMISSIONS.PAGE_INTEGRATIONS,
+        schema: z.object({
+            email: z.string().email(),
+            firstName: z.string().optional(),
+            lastName: z.string().optional(),
+            company: z.string().optional(),
+            lifecycleStage: z.string().optional(),
+            connectionId: z.string().optional(),
+        }),
+        preview: (args) => ({
+            title: `Upsert HubSpot contact ${args.email}`,
+            summary: {
+                email: args.email,
+                company: args.company || null,
+                lifecycleStage: args.lifecycleStage || null,
+            },
+        }),
+        execute: async (args, ctx): Promise<ToolExecutionOutput> => {
+            const conn = await resolveProviderConn(ctx.organizationId, 'hubspot', args.connectionId);
+            const res = await hubspotUpsertContact(conn, args);
+            return {
+                summary: `${res.created ? 'Created' : 'Updated'} HubSpot contact ${res.email} (ID ${res.id}).`,
+                data: res,
+            };
+        },
+    }),
+
+    defineTool({
+        name: 'crm.create_deal',
+        description: 'Create a new deal in HubSpot CRM.',
+        agentIds: ['marketing_agent', 'finance_agent', 'legal_agent'],
+        riskTier: 'low_risk_mutate',
+        requiredPermission: PERMISSIONS.PAGE_INTEGRATIONS,
+        schema: z.object({
+            dealName: z.string().min(1),
+            amount: z.number().min(0).optional(),
+            stage: z.string().optional(),
+            pipeline: z.string().optional(),
+            closeDate: z.string().optional(),
+            connectionId: z.string().optional(),
+        }),
+        preview: (args) => ({
+            title: `Create HubSpot deal "${args.dealName}"`,
+            summary: { dealName: args.dealName, amount: args.amount ?? null, stage: args.stage || 'default' },
+        }),
+        execute: async (args, ctx): Promise<ToolExecutionOutput> => {
+            const conn = await resolveProviderConn(ctx.organizationId, 'hubspot', args.connectionId);
+            const res = await hubspotCreateDeal(conn, args);
+            return {
+                summary: `Created HubSpot deal "${res.dealName}" (ID ${res.id}).`,
+                data: res,
+            };
+        },
+    }),
+
+    defineTool({
+        name: 'crm.log_note',
+        description: 'Log a note on a HubSpot contact or deal (e.g. contract signed, invoice follow-up, campaign touch).',
+        agentIds: ['marketing_agent', 'finance_agent', 'legal_agent', 'compliance_agent'],
+        riskTier: 'low_risk_mutate',
+        requiredPermission: PERMISSIONS.PAGE_INTEGRATIONS,
+        schema: z.object({
+            body: z.string().min(1).max(4000),
+            contactId: z.string().optional(),
+            dealId: z.string().optional(),
+            connectionId: z.string().optional(),
+        }),
+        preview: (args) => ({
+            title: 'Log HubSpot CRM note',
+            summary: {
+                contactId: args.contactId || null,
+                dealId: args.dealId || null,
+                preview: args.body.slice(0, 120),
+            },
+        }),
+        execute: async (args, ctx): Promise<ToolExecutionOutput> => {
+            const conn = await resolveProviderConn(ctx.organizationId, 'hubspot', args.connectionId);
+            const res = await hubspotLogNote(conn, args);
+            return {
+                summary: `Logged HubSpot note (ID ${res.noteId}).`,
+                data: res,
+            };
+        },
+    }),
+
+    defineTool({
+        name: 'stripe.lookup_customer',
+        description: 'Search Stripe customers by email, name, or customer ID.',
+        agentIds: ['finance_agent', 'marketing_agent'],
+        riskTier: 'read',
+        requiredPermission: PERMISSIONS.PAGE_INTEGRATIONS,
+        schema: z.object({
+            query: z.string().min(1),
+            limit: z.number().int().min(1).max(25).optional(),
+            connectionId: z.string().optional(),
+        }),
+        preview: (args) => ({
+            title: `Search Stripe customers: "${args.query}"`,
+            summary: { query: args.query },
+        }),
+        execute: async (args, ctx): Promise<ToolExecutionOutput> => {
+            const conn = await resolveProviderConn(ctx.organizationId, 'stripe', args.connectionId);
+            const customers = await stripeLookupCustomer(conn, args.query, args.limit);
+            return {
+                summary: `Found ${customers.length} Stripe customer(s) matching "${args.query}".`,
+                data: { customers },
+            };
+        },
+    }),
+
+    defineTool({
+        name: 'stripe.list_invoices',
+        description: 'List Stripe invoices optionally filtered by customer ID or status (draft, open, paid, void).',
+        agentIds: ['finance_agent'],
+        riskTier: 'read',
+        requiredPermission: PERMISSIONS.PAGE_INTEGRATIONS,
+        schema: z.object({
+            customerId: z.string().optional(),
+            status: z.enum(['draft', 'open', 'paid', 'void', 'uncollectible']).optional(),
+            limit: z.number().int().min(1).max(25).optional(),
+            connectionId: z.string().optional(),
+        }),
+        preview: (args) => ({
+            title: 'List Stripe invoices',
+            summary: { customerId: args.customerId || null, status: args.status || 'all' },
+        }),
+        execute: async (args, ctx): Promise<ToolExecutionOutput> => {
+            const conn = await resolveProviderConn(ctx.organizationId, 'stripe', args.connectionId);
+            const invoices = await stripeListInvoices(conn, args);
+            return {
+                summary: `Listed ${invoices.length} Stripe invoice(s).`,
+                data: { invoices },
+            };
+        },
+    }),
+
+    defineTool({
+        name: 'stripe.get_payment_status',
+        description: 'Fetch payment status and balance for a Stripe invoice ID.',
+        agentIds: ['finance_agent'],
+        riskTier: 'read',
+        requiredPermission: PERMISSIONS.PAGE_INTEGRATIONS,
+        schema: z.object({
+            invoiceId: z.string().min(1),
+            connectionId: z.string().optional(),
+        }),
+        preview: (args) => ({
+            title: `Check Stripe invoice ${args.invoiceId}`,
+            summary: { invoiceId: args.invoiceId },
+        }),
+        execute: async (args, ctx): Promise<ToolExecutionOutput> => {
+            const conn = await resolveProviderConn(ctx.organizationId, 'stripe', args.connectionId);
+            const res = await stripeGetPaymentStatus(conn, args.invoiceId);
+            return {
+                summary: `Stripe invoice ${res.id}: status ${res.status}, paid ${res.paid}, amountDue ${res.amountDue} ${res.currency}.`,
+                data: res,
+            };
+        },
+    }),
+
+    defineTool({
+        name: 'stripe.create_draft_invoice',
+        description: 'Create a DRAFT Stripe invoice (auto_advance disabled). Supports reversible Tier-2 Undo deletion.',
+        agentIds: ['finance_agent'],
+        riskTier: 'low_risk_mutate',
+        requiredPermission: PERMISSIONS.PAGE_INTEGRATIONS,
+        schema: z.object({
+            customerId: z.string().min(1),
+            description: z.string().min(1),
+            amountCents: z.number().int().positive(),
+            currency: z.string().min(3).max(3).optional(),
+            dueDays: z.number().int().min(1).max(365).optional(),
+            connectionId: z.string().optional(),
+        }),
+        preview: (args) => ({
+            title: `Create draft Stripe invoice (${(args.amountCents / 100).toFixed(2)} ${(args.currency || 'USD').toUpperCase()})`,
+            summary: {
+                customerId: args.customerId,
+                description: args.description,
+                amount: args.amountCents / 100,
+                currency: (args.currency || 'usd').toUpperCase(),
+            },
+        }),
+        execute: async (args, ctx): Promise<ToolExecutionOutput> => {
+            const conn = await resolveProviderConn(ctx.organizationId, 'stripe', args.connectionId);
+            const res = await stripeCreateDraftInvoice(conn, args);
+            return {
+                summary: `Created draft Stripe invoice ${res.invoiceId} for ${res.amount} ${res.currency}.`,
+                data: { ...res, connectionId: conn.connectionId },
+            };
+        },
+    }),
+
+    defineTool({
+        name: 'stripe.send_invoice',
+        description: 'Finalize and send a Stripe invoice to the customer. ALWAYS requires human approval.',
+        agentIds: ['finance_agent'],
+        riskTier: 'high_risk',
+        requiredPermission: PERMISSIONS.PAGE_INTEGRATIONS,
+        schema: z.object({
+            invoiceId: z.string().min(1),
+            connectionId: z.string().optional(),
+        }),
+        preview: (args) => ({
+            title: `Finalize & send Stripe invoice ${args.invoiceId}`,
+            summary: { invoiceId: args.invoiceId },
+        }),
+        execute: async (args, ctx): Promise<ToolExecutionOutput> => {
+            const conn = await resolveProviderConn(ctx.organizationId, 'stripe', args.connectionId);
+            const res = await stripeSendInvoice(conn, args.invoiceId);
+            return {
+                summary: `Sent Stripe invoice ${res.invoiceId} (status: ${res.status}).`,
+                data: res,
+            };
+        },
+    }),
+
+    defineTool({
+        name: 'notion.search_pages',
+        description: 'Search pages and databases in the connected Notion workspace.',
+        agentIds: ['marketing_agent', 'hr_agent', 'legal_agent', 'compliance_agent', 'procurement_agent', 'finance_agent', 'other_agent'],
+        riskTier: 'read',
+        requiredPermission: PERMISSIONS.PAGE_INTEGRATIONS,
+        schema: z.object({
+            query: z.string().min(1),
+            pageSize: z.number().int().min(1).max(25).optional(),
+            connectionId: z.string().optional(),
+        }),
+        preview: (args) => ({
+            title: `Search Notion: "${args.query}"`,
+            summary: { query: args.query },
+        }),
+        execute: async (args, ctx): Promise<ToolExecutionOutput> => {
+            const conn = await resolveProviderConn(ctx.organizationId, 'notion', args.connectionId);
+            const pages = await notionSearchPages(conn, args.query, args.pageSize);
+            return {
+                summary: `Found ${pages.length} Notion page(s)/database(s) matching "${args.query}".`,
+                data: { pages },
+            };
+        },
+    }),
+
+    defineTool({
+        name: 'notion.create_page',
+        description: 'Create a draft page (campaign brief, SOP summary, onboarding checklist, or legal memo) in Notion.',
+        agentIds: ['marketing_agent', 'hr_agent', 'legal_agent', 'compliance_agent', 'procurement_agent', 'finance_agent', 'other_agent'],
+        riskTier: 'low_risk_mutate',
+        requiredPermission: PERMISSIONS.PAGE_INTEGRATIONS,
+        schema: z.object({
+            title: z.string().min(1).max(200),
+            content: z.string().max(15000).optional(),
+            parentPageId: z.string().optional(),
+            parentDatabaseId: z.string().optional(),
+            connectionId: z.string().optional(),
+        }),
+        preview: (args) => ({
+            title: `Create Notion page "${args.title}"`,
+            summary: {
+                title: args.title,
+                parentPageId: args.parentPageId || null,
+                parentDatabaseId: args.parentDatabaseId || null,
+            },
+        }),
+        execute: async (args, ctx): Promise<ToolExecutionOutput> => {
+            const conn = await resolveProviderConn(ctx.organizationId, 'notion', args.connectionId);
+            const res = await notionCreatePage(conn, args);
+            return {
+                summary: `Created Notion page "${res.title}" (ID ${res.pageId}).`,
+                data: res,
+            };
+        },
+    }),
+
+    defineTool({
+        name: 'marketing.send_campaign_email',
+        description: 'Send a marketing campaign/announcement email to one or more approved recipients. ALWAYS requires human approval.',
+        agentIds: ['marketing_agent'],
+        riskTier: 'high_risk',
+        requiredPermission: PERMISSIONS.CHAT_USE,
+        schema: z.object({
+            to: z.array(z.string().email()).min(1).max(50),
+            subject: z.string().min(1).max(200),
+            body: z.string().min(1).max(20000),
+        }),
+        preview: (args) => ({
+            title: `Send campaign email "${args.subject}" to ${args.to.length} recipient(s)`,
+            summary: {
+                recipients: args.to,
+                subject: args.subject,
+                preview: args.body.slice(0, 180),
+            },
+        }),
+        execute: async (args): Promise<ToolExecutionOutput> => {
+            if (!isEmailConfigured()) {
+                throw Object.assign(
+                    new Error('Email is not configured. Set EMAIL_USERNAME and EMAIL_PASSWORD in api-gateway/.env.'),
+                    { statusCode: 400 }
+                );
+            }
+            const safeHtml = args.body
+                .replace(/&/g, '&amp;')
+                .replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;')
+                .replace(/\n/g, '<br/>');
+            for (const recipient of args.to) {
+                await sendHtmlEmail({
+                    to: recipient,
+                    subject: args.subject,
+                    html: `<div style="font-family:sans-serif;line-height:1.5">${safeHtml}</div>`,
+                });
+            }
+            return {
+                summary: `Sent campaign email "${args.subject}" to ${args.to.length} recipient(s).`,
+                data: { sentCount: args.to.length, subject: args.subject, recipients: args.to },
             };
         },
     }),

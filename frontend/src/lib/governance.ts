@@ -116,6 +116,7 @@ export const GOVERNANCE_AGENTS = [
     { id: "hr_agent", label: "HR" },
     { id: "legal_agent", label: "Legal" },
     { id: "compliance_agent", label: "Compliance" },
+    { id: "marketing_agent", label: "Marketing" },
     { id: "other_agent", label: "General" },
 ] as const;
 

@@ -1,5 +1,8 @@
 import axios from 'axios';
 import type { IIntegrationConnection } from '../models/IntegrationConnection';
+import { hubspotTestConnection } from './hubspotService';
+import { stripeTestConnection } from './stripeService';
+import { notionTestConnection } from './notionService';
 
 const TEST_TIMEOUT_MS = 15_000;
 
@@ -257,6 +260,12 @@ export async function testRemoteProviderConnection(conn: IIntegrationConnection)
             return testDocuSignConnection(conn);
         case 'pandadoc':
             return testPandaDocConnection(conn);
+        case 'hubspot':
+            return hubspotTestConnection(conn);
+        case 'stripe':
+            return stripeTestConnection(conn);
+        case 'notion':
+            return notionTestConnection(conn);
         default:
             throw Object.assign(new Error(`No remote test for provider ${conn.providerId}`), { statusCode: 400 });
     }

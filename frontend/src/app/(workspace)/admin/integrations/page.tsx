@@ -101,6 +101,7 @@ type ClickUpListOption = {
 const CATEGORY_LABELS: Record<IntegrationCategory, string> = {
     file_cloud: "File & Cloud",
     erp: "ERP",
+    crm: "CRM & Marketing",
     mes: "MES",
     quality: "Quality",
     maintenance: "Maintenance",

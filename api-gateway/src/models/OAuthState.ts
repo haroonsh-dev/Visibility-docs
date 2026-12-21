@@ -7,7 +7,9 @@ export type OAuthFamily =
     | 'quickbooks'
     | 'xero'
     | 'docusign'
-    | 'pandadoc';
+    | 'pandadoc'
+    | 'hubspot'
+    | 'notion';
 
 export interface IOAuthState extends Document {
     state: string;
@@ -29,7 +31,7 @@ const OAuthStateSchema = new Schema<IOAuthState>({
     providerId: { type: String, required: true },
     oauthFamily: {
         type: String,
-        enum: ['slack', 'google', 'microsoft', 'quickbooks', 'xero', 'docusign', 'pandadoc'],
+        enum: ['slack', 'google', 'microsoft', 'quickbooks', 'xero', 'docusign', 'pandadoc', 'hubspot', 'notion'],
         required: true,
     },
     connectionId: { type: String, default: null },

@@ -17,15 +17,14 @@ export async function resolvePlanAgentIds(): Promise<string[]> {
     try {
         const catalog = await getAiAgentCatalog();
         if (catalog?.agent_ids?.length) {
-            // Preserve bundled ordering (finance, procurement, hr, legal, compliance, other)
-            // while picking up any new agents the registry knows about.
+            // Preserve bundled gateway agents (including gateway-native agents like marketing_agent
+            // before ai-backend adds them) and append any extra upstream registry agents.
             const bundledSet = new Set<string>(PLAN_AGENT_IDS);
-            const bundled = PLAN_AGENT_IDS.filter((id) => catalog.agent_ids.includes(id));
             const extra = catalog.agent_ids.filter((id) => !bundledSet.has(id));
             if (extra.length) {
                 logger.info(`Registry catalog added agent(s) to plan entitlements: ${extra.join(', ')}`);
             }
-            return [...bundled, ...extra];
+            return [...PLAN_AGENT_IDS, ...extra];
         }
     } catch (e: any) {
         logger.warn(`Failed to resolve plan agent ids from AI registry: ${e?.message || e}`);
@@ -38,7 +37,7 @@ export async function resolvePlanAgentLabels(): Promise<Record<string, string>> 
     try {
         const catalog = await getAiAgentCatalog();
         if (catalog?.agent_labels && Object.keys(catalog.agent_labels).length) {
-            return catalog.agent_labels;
+            return { ...PLAN_AGENT_LABELS, ...catalog.agent_labels };
         }
     } catch (e: any) {
         logger.warn(`Failed to resolve plan agent labels from AI registry: ${e?.message || e}`);

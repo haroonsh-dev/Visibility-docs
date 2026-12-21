@@ -15,6 +15,10 @@ export const INTEGRATION_PROVIDER_IDS = [
     // E-Signature
     'docusign',
     'pandadoc',
+    // CRM / Payments / Knowledge
+    'hubspot',
+    'stripe',
+    'notion',
     // MES / Quality / Maintenance
     'ignition',
     'mastercontrol',
@@ -34,6 +38,7 @@ export const SECRET_FIELD_KEYS = new Set([
     'privateKey',
     'apiKey',
     'apiSecret',
+    'secretKey',
     'consumerSecret',
     'tokenSecret',
     'refreshToken',

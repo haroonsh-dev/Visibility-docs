@@ -5,6 +5,7 @@ export const ANALYTICS_AGENT_IDS = [
     'compliance_agent',
     'procurement_agent',
     'legal_agent',
+    'marketing_agent',
     'other_agent',
 ] as const;
 
@@ -61,6 +62,12 @@ export const DOC_TYPE_TO_AGENT: Record<string, AnalyticsAgentId | 'other_agent'>
     ncr_letter: 'compliance_agent',
     capa_letter: 'compliance_agent',
     certificate_of_compliance: 'compliance_agent',
+    campaign_brief: 'marketing_agent',
+    brand_guideline: 'marketing_agent',
+    ad_report: 'marketing_agent',
+    press_release: 'marketing_agent',
+    content_calendar: 'marketing_agent',
+    marketing_report: 'marketing_agent',
     other: 'other_agent',
 };
 

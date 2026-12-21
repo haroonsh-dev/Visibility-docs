@@ -1,6 +1,7 @@
 export type IntegrationCategory =
     | "file_cloud"
     | "erp"
+    | "crm"
     | "mes"
     | "quality"
     | "maintenance"
@@ -36,6 +37,7 @@ export const INTEGRATION_CATEGORIES: Array<{ id: IntegrationCategory | "all"; la
     { id: "all", label: "All" },
     { id: "file_cloud", label: "File & Cloud" },
     { id: "erp", label: "ERP" },
+    { id: "crm", label: "CRM & Marketing" },
     { id: "mes", label: "MES / Shop Floor" },
     { id: "quality", label: "Quality / QMS" },
     { id: "maintenance", label: "Maintenance" },
@@ -62,6 +64,7 @@ const AGENT_FIELD: IntegrationField = {
         { value: "legal_agent", label: "Legal" },
         { value: "procurement_agent", label: "Procurement" },
         { value: "compliance_agent", label: "Compliance" },
+        { value: "marketing_agent", label: "Marketing" },
         { value: "other_agent", label: "Other" },
     ],
 };
@@ -103,6 +106,7 @@ const PUSH_ONLY_TAIL: IntegrationField[] = [USE_CASE_FIELD, AGENT_FIELD, OUTBOUN
 export const CATEGORY_DEFAULT_AGENT: Record<IntegrationCategory, string> = {
     file_cloud: "other_agent",
     erp: "finance_agent",
+    crm: "marketing_agent",
     mes: "compliance_agent",
     quality: "compliance_agent",
     maintenance: "compliance_agent",
@@ -884,6 +888,117 @@ export const INTEGRATION_CATALOG: IntegrationCatalogItem[] = [
             "Run the export job once and verify the CSV/Excel appears in Documents for AI analysis."
         ),
         setupNotes: outboundNote("your ETL / SSIS package"),
+    },
+    {
+        id: "hubspot",
+        name: "HubSpot CRM",
+        category: "crm",
+        description: "Sync contacts, deals, and notes for Marketing, Finance, and Legal Action Mode workflows.",
+        directions: "both",
+        fields: [
+            {
+                key: "accessToken",
+                label: "Private App Token / OAuth Access Token",
+                type: "password",
+                required: true,
+                secret: true,
+                placeholder: "pat-na1-...",
+                help: "Use 1-click HubSpot OAuth (when configured) or paste a HubSpot Private App token with CRM scopes.",
+            },
+            {
+                key: "defaultPipeline",
+                label: "Default Deal Pipeline (optional)",
+                type: "text",
+                placeholder: "default",
+            },
+            {
+                key: "defaultDealStage",
+                label: "Default Deal Stage (optional)",
+                type: "text",
+                placeholder: "appointmentscheduled",
+            },
+            ...PUSH_ONLY_TAIL,
+        ],
+        guideSteps: guide(
+            "HubSpot CRM",
+            "Click Open HubSpot Developer to create a Private App with contacts & deals read/write scopes (or use 1-click OAuth).",
+            "Paste the token here and run Test connection.",
+            "Marketing, Finance, and Legal agents can now run crm.lookup_contact, crm.lookup_deal, crm.upsert_contact, crm.create_deal, and crm.log_note."
+        ),
+        setupNotes:
+            "Works across Marketing (leads & deals), Finance (customer invoice follow-ups), and Legal (signed-contract notes).",
+    },
+    {
+        id: "stripe",
+        name: "Stripe",
+        category: "erp",
+        description: "Customer lookup, invoice status, reversible draft invoices, and approval-gated sending.",
+        directions: "both",
+        fields: [
+            {
+                key: "secretKey",
+                label: "Stripe Secret API Key",
+                type: "password",
+                required: true,
+                secret: true,
+                placeholder: "sk_test_...",
+                help: "Start with a Stripe test key (sk_test_...) with Customer and Invoice read/write permissions.",
+            },
+            {
+                key: "defaultCurrency",
+                label: "Default Currency (optional)",
+                type: "text",
+                placeholder: "usd",
+            },
+            ...PUSH_ONLY_TAIL,
+        ],
+        guideSteps: guide(
+            "Stripe",
+            "Open Stripe API Keys and copy a Secret Key (use sk_test_... for safe sandbox testing).",
+            "Paste the key here and run Test connection.",
+            "Finance agents can run stripe.lookup_customer, stripe.list_invoices, stripe.get_payment_status, and reversible stripe.create_draft_invoice. Sending (stripe.send_invoice) always pauses for approval."
+        ),
+        setupNotes:
+            "Draft invoices disable auto-advance and support Tier-2 Undo delete. Sending/finalizing always requires human approval.",
+    },
+    {
+        id: "notion",
+        name: "Notion",
+        category: "crm",
+        description: "Search Notion workspaces and create campaign briefs, SOP memos, or onboarding pages.",
+        directions: "both",
+        fields: [
+            {
+                key: "accessToken",
+                label: "Integration Token / OAuth Access Token",
+                type: "password",
+                required: true,
+                secret: true,
+                placeholder: "ntn_...",
+                help: "Create an internal integration token in Notion or connect with 1-click Notion OAuth.",
+            },
+            {
+                key: "defaultPageId",
+                label: "Default Parent Page ID (optional)",
+                type: "text",
+                placeholder: "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+            },
+            {
+                key: "defaultDatabaseId",
+                label: "Default Database ID (optional)",
+                type: "text",
+                placeholder: "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+            },
+            ...PUSH_ONLY_TAIL,
+        ],
+        guideSteps: guide(
+            "Notion",
+            "Open Notion Integrations, create an integration, and copy its token (or use 1-click Notion OAuth).",
+            "Share at least one target page or database with the integration in Notion.",
+            "All agents can now search Notion (notion.search_pages) and create draft pages (notion.create_page)."
+        ),
+        setupNotes:
+            "Great for Marketing campaign briefs, HR onboarding checklists, Legal memos, and Compliance logs.",
     },
 ];
 

@@ -32,6 +32,14 @@ const EMPTY_GUIDANCE: Record<AnalyticsAgentId, { title: string; steps: string[] 
         title: "Procurement charts need POs, invoices, and supplier spend data",
         steps: ["Upload PO and invoice files", "Ask: “Chart spend by supplier”", "Compare PO vs invoice match"],
     },
+    marketing_agent: {
+        title: "Marketing workspace powers CRM leads, campaign briefs, and approved sends",
+        steps: [
+            "Connect HubSpot and Notion in Settings → Integrations",
+            "Upload campaign briefs, ad reports, or brand guidelines",
+            "Ask: “Review open HubSpot deals” or “Draft a brief in Notion”",
+        ],
+    },
     other_agent: {
         title: "General analytics summarize whatever is in your document vault",
         steps: ["Upload any document type", "Ask: “Show document type mix”", "Summarize across all files"],

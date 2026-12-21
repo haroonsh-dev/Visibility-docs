@@ -6,6 +6,7 @@ export const PLAN_AGENT_IDS = [
     'hr_agent',
     'legal_agent',
     'compliance_agent',
+    'marketing_agent',
     'other_agent',
 ] as const;
 
@@ -17,6 +18,7 @@ export const PLAN_AGENT_LABELS: Record<string, string> = {
     hr_agent: 'HR Agent',
     legal_agent: 'Legal Agent',
     compliance_agent: 'Compliance Agent',
+    marketing_agent: 'Marketing Agent',
     other_agent: 'Other Agent',
 };
 

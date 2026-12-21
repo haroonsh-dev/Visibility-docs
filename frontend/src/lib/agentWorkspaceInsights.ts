@@ -157,6 +157,7 @@ export function getDefaultAskPrompt(agentId: AnalyticsAgentId): string {
         compliance_agent: "Chart certificate expiry and audit findings",
         legal_agent: "Chart risk flags by document",
         procurement_agent: "Chart spend by supplier",
+        marketing_agent: "Search HubSpot deals and summarize pipeline status",
         other_agent: "Show document type mix",
     };
     return defaults[agentId];

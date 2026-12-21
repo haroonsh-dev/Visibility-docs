@@ -7,7 +7,9 @@ export type OAuthFamily =
     | "quickbooks"
     | "xero"
     | "docusign"
-    | "pandadoc";
+    | "pandadoc"
+    | "hubspot"
+    | "notion";
 
 export type OAuthProviderStatus = {
     providerId: string;
@@ -150,6 +152,35 @@ export const INTEGRATION_LINKS: Record<string, IntegrationLinkMeta> = {
         docsHint: "Use a Sandbox API Key for instant setup or register an OAuth app using the Callback URL below.",
         errorHelpUrl: "https://developers.pandadoc.com/reference/about",
         errorHelpLabel: "Check PandaDoc API docs",
+        oauthSupported: true,
+    },
+    hubspot: {
+        setupUrl: "https://app.hubspot.com/developer-projects",
+        setupLabel: "Open HubSpot Developer",
+        appUrl: "https://app.hubspot.com",
+        appLabel: "Open HubSpot",
+        docsHint: "Create a Private App token (CRM scopes) for instant setup, or connect via HubSpot OAuth / Nango.",
+        errorHelpUrl: "https://developers.hubspot.com/docs/api/crm/contacts",
+        errorHelpLabel: "Check HubSpot CRM API docs",
+        oauthSupported: true,
+    },
+    stripe: {
+        setupUrl: "https://dashboard.stripe.com/test/apikeys",
+        setupLabel: "Open Stripe API Keys",
+        appUrl: "https://dashboard.stripe.com/invoices",
+        appLabel: "Open Stripe Dashboard",
+        docsHint: "Use a restricted or test Secret Key (sk_test_...) with Customer & Invoice permissions.",
+        errorHelpUrl: "https://dashboard.stripe.com/test/apikeys",
+        errorHelpLabel: "Verify Stripe Secret Key",
+    },
+    notion: {
+        setupUrl: "https://www.notion.so/profile/integrations",
+        setupLabel: "Open Notion Integrations",
+        appUrl: "https://www.notion.so",
+        appLabel: "Open Notion",
+        docsHint: "Create an internal integration token (ntn_...) and share your target page/database, or use Notion OAuth.",
+        errorHelpUrl: "https://developers.notion.com/docs/create-a-notion-integration",
+        errorHelpLabel: "Check Notion setup guide",
         oauthSupported: true,
     },
     odoo: {
