@@ -1070,6 +1070,39 @@ export const INTEGRATION_CATALOG: IntegrationCatalogItem[] = [
         setupNotes:
             "Great for Marketing campaign briefs, HR onboarding checklists, Legal memos, and Compliance logs.",
     },
+    {
+        id: "searxng",
+        name: "SearXNG (Open-Source Search)",
+        category: "generic",
+        description: "Self-hosted, free, open-source metasearch engine (JSON API) powering multi-engine web.search tool calls for all agents.",
+        directions: "inbound",
+        fields: [
+            {
+                key: "baseUrl",
+                label: "SearXNG Base URL",
+                type: "url",
+                required: true,
+                placeholder: "http://localhost:8088",
+                help: "URL of your self-hosted SearXNG instance with `formats: [html, json]` enabled in settings.yml.",
+            },
+            {
+                key: "apiKey",
+                label: "Bearer Token (optional)",
+                type: "password",
+                secret: true,
+                placeholder: "Optional reverse-proxy token",
+                help: "Leave blank for a local or private Docker SearXNG instance without auth.",
+            },
+        ],
+        guideSteps: guide(
+            "SearXNG",
+            "Run `docker compose up -d searxng` from the project root (exposes JSON API on http://localhost:8088).",
+            "Enter your SearXNG Base URL (default http://localhost:8088) and click Test connection.",
+            "All agents automatically upgrade `web.search` from keyless open APIs (Wikipedia, DuckDuckGo Instant Answer, Hacker News, OpenAlex) to full multi-engine web search."
+        ),
+        setupNotes:
+            "100% free & open source (AGPL-3.0). Without SearXNG connected, agents still have keyless `web.search` fallback via Wikipedia, DuckDuckGo Instant Answer, Hacker News, and OpenAlex.",
+    },
 ];
 
 export function getIntegrationById(id: string): IntegrationCatalogItem | undefined {

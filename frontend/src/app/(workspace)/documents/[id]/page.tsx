@@ -10,6 +10,15 @@ import { useParams } from "next/navigation";
 import * as XLSX from "xlsx";
 import JSZip from "jszip";
 import mammoth from "mammoth";
+import DOMPurify from "dompurify";
+
+function sanitizePreviewHtml(raw: string): string {
+    return DOMPurify.sanitize(raw, {
+        USE_PROFILES: { html: true },
+        FORBID_TAGS: ["script", "style", "iframe", "object", "embed", "form", "input", "button", "link", "meta", "base"],
+        FORBID_ATTR: ["onerror", "onload", "onclick", "onmouseover", "onfocus", "formaction"],
+    });
+}
 
 type PreviewState =
     | { kind: "none" }
@@ -111,7 +120,7 @@ function DocumentPreviewContent() {
                     const workbook = XLSX.read(await blob.arrayBuffer(), { type: "array" });
                     const sheets = workbook.SheetNames.map((name: string) => ({
                         name,
-                        html: XLSX.utils.sheet_to_html(workbook.Sheets[name]),
+                        html: sanitizePreviewHtml(XLSX.utils.sheet_to_html(workbook.Sheets[name])),
                     }));
                     setPreview({ kind: "sheets", sheets });
                     return;
@@ -122,12 +131,15 @@ function DocumentPreviewContent() {
                     extension === "htm"
                 ) {
                     const html = await blob.text();
-                    setPreview({ kind: "html", html });
+                    setPreview({ kind: "html", html: sanitizePreviewHtml(html) });
                     return;
                 }
                 if (mime.includes("word") || extension === "docx" || extension === "doc") {
                     const result = await mammoth.convertToHtml({ arrayBuffer: await blob.arrayBuffer() });
-                    setPreview({ kind: "html", html: result.value || "<p>No preview content found.</p>" });
+                    setPreview({
+                        kind: "html",
+                        html: sanitizePreviewHtml(result.value || "<p>No preview content found.</p>"),
+                    });
                     return;
                 }
                 if (mime.includes("presentation") || mime.includes("powerpoint") || extension === "pptx" || extension === "ppt") {

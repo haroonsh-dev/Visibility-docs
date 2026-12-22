@@ -4,6 +4,7 @@ import { hubspotTestConnection } from './hubspotService';
 import { googleAdsTestConnection } from './googleAdsService';
 import { stripeTestConnection } from './stripeService';
 import { notionTestConnection } from './notionService';
+import { searxngTestConnection } from './webSearchService';
 
 const TEST_TIMEOUT_MS = 15_000;
 
@@ -269,6 +270,8 @@ export async function testRemoteProviderConnection(conn: IIntegrationConnection)
             return stripeTestConnection(conn);
         case 'notion':
             return notionTestConnection(conn);
+        case 'searxng':
+            return searxngTestConnection(conn);
         default:
             throw Object.assign(new Error(`No remote test for provider ${conn.providerId}`), { statusCode: 400 });
     }

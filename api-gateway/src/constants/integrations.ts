@@ -27,6 +27,7 @@ export const INTEGRATION_PROVIDER_IDS = [
     // SaaS / Generic
     'clickup',
     'slack',
+    'searxng',
     'custom_webhook',
     'sql_csv_drop',
 ] as const;

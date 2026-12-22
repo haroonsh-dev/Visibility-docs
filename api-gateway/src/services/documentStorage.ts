@@ -80,6 +80,20 @@ export const KNOWN_DOCUMENT_TYPES = new Set([
     'ncr_letter',
     'capa_letter',
     'certificate_of_compliance',
+    'hr_report',
+    'hr_shortlist',
+    'promotion_letter',
+    'warning_letter',
+    'relieving_letter',
+    'joining_letter',
+    'internship_letter',
+    // Marketing
+    'campaign_brief',
+    'brand_guideline',
+    'ad_report',
+    'press_release',
+    'content_calendar',
+    'marketing_report',
     'finance_report',
     'integration_record',
     'other',
@@ -106,6 +120,13 @@ export const DOC_TYPE_TO_AGENT: Record<string, string> = {
     training_certificate: 'hr_agent',
     resume: 'hr_agent',
     transcript: 'hr_agent',
+    hr_report: 'hr_agent',
+    hr_shortlist: 'hr_agent',
+    promotion_letter: 'hr_agent',
+    warning_letter: 'hr_agent',
+    relieving_letter: 'hr_agent',
+    joining_letter: 'hr_agent',
+    internship_letter: 'hr_agent',
     contract: 'legal_agent',
     agreement: 'legal_agent',
     nda: 'legal_agent',
@@ -136,6 +157,12 @@ export const DOC_TYPE_TO_AGENT: Record<string, string> = {
     capa_letter: 'compliance_agent',
     certificate_of_compliance: 'compliance_agent',
     finance_report: 'finance_agent',
+    campaign_brief: 'marketing_agent',
+    brand_guideline: 'marketing_agent',
+    ad_report: 'marketing_agent',
+    press_release: 'marketing_agent',
+    content_calendar: 'marketing_agent',
+    marketing_report: 'marketing_agent',
     other: 'other_agent',
     integration_record: 'other_agent',
 };
@@ -151,19 +178,25 @@ export function resolveCanonicalAgent(doc: {
     metadata?: { phase3Agent?: string; naturalAgent?: string } | null;
     phase3Agent?: string | null;
 }): string {
+    // 1. Concrete filename cue wins over misclassified AI output (e.g. cv.pdf stays HR even if OCR said invoice)
     const fromName = inferDocumentTypeFromFilename(doc.originalFilename || '');
     if (fromName && DOC_TYPE_TO_AGENT[fromName] && DOC_TYPE_TO_AGENT[fromName] !== 'other_agent') {
         return DOC_TYPE_TO_AGENT[fromName];
     }
+    // 2. Concrete classification mapped to a specialist agent
     const raw = String(doc.classification || '')
         .trim()
         .toLowerCase()
         .replace(/[\s-]+/g, '_');
     const cls = raw === 'cv' || raw === 'curriculum_vitae' ? 'resume' : raw;
-    if (cls && cls !== 'other' && DOC_TYPE_TO_AGENT[cls]) return DOC_TYPE_TO_AGENT[cls];
-    if (doc.metadata?.naturalAgent) return String(doc.metadata.naturalAgent);
+    if (cls && cls !== 'other' && cls !== 'unclassified' && DOC_TYPE_TO_AGENT[cls]) {
+        return DOC_TYPE_TO_AGENT[cls];
+    }
+    // 3. Explicit agent assignment (e.g. uploaded directly inside Marketing / Compliance workspace)
     if (doc.metadata?.phase3Agent) return String(doc.metadata.phase3Agent);
     if (doc.phase3Agent) return String(doc.phase3Agent);
+    if (doc.metadata?.naturalAgent) return String(doc.metadata.naturalAgent);
+    // 4. Spreadsheet fallback
     if (/\.(xlsx?|csv|tsv|ods)$/i.test(doc.originalFilename || '')) return 'finance_agent';
     return 'other_agent';
 }
@@ -255,6 +288,12 @@ export function inferDocumentTypeFromFilename(filename: string): string | null {
     if (name.includes('promotion') && name.includes('letter')) return 'promotion_letter';
     if (name.includes('relieving') && name.includes('letter')) return 'relieving_letter';
     if (name.includes('warning') && name.includes('letter')) return 'warning_letter';
+    if (name.includes('campaign') && name.includes('brief')) return 'campaign_brief';
+    if (name.includes('brand') && name.includes('guideline')) return 'brand_guideline';
+    if (name.includes('press') && name.includes('release')) return 'press_release';
+    if (name.includes('content') && name.includes('calendar')) return 'content_calendar';
+    if (name.includes('ad') && name.includes('report')) return 'ad_report';
+    if (name.includes('marketing') && name.includes('report')) return 'marketing_report';
     return null;
 }
 

@@ -10,7 +10,6 @@ import SettingsSubNav, { isSettingsRoute } from "./SettingsSubNav";
 import { ToastProvider } from "./Toast";
 import { ColorProvider } from "@/context/ColorContext";
 import { PermissionsProvider, usePermissions } from "@/context/PermissionsContext";
-import { GroqLimitProvider } from "./GroqLimitModal";
 import DriveSyncInbox from "./DriveSyncInbox";
 import { clearAuthState, hasValidAccessToken, canRefreshSession, getAuthValue } from "@/lib/authSession";
 import SiteLogo from "@/assets/Logo/visibility docs light bg.png";
@@ -34,11 +33,13 @@ const PAGE_TITLES: Record<string, string> = {
     "/admin/email-reports": "Automated Reports",
     "/approvals": "Approvals",
     "/triggers": "Automations",
+    "/agents": "AI Workspaces",
 };
 
 function resolvePageTitle(pathname: string | null): string {
     if (!pathname) return "Docs AI";
     if (PAGE_TITLES[pathname]) return PAGE_TITLES[pathname];
+    if (pathname.startsWith("/agents")) return "AI Workspaces";
     if (pathname.startsWith("/documents")) return "Documents";
     if (pathname.startsWith("/search")) return "Search";
     if (pathname.startsWith("/chat")) return "AI Chat";
@@ -86,6 +87,7 @@ function Shell({ children }: { children: React.ReactNode }) {
             const allowedRoutes = [
                 "/dashboard",
                 "/admin/documents",
+                "/agents",
                 "/search",
                 "/chat",
                 "/approvals",
@@ -112,6 +114,9 @@ function Shell({ children }: { children: React.ReactNode }) {
 
         if (matchesPath(pathname, "/dashboard")) return !canAccessPage("dashboard");
         if (matchesPath(pathname, "/documents")) return !canAccessPage("documents");
+        if (matchesPath(pathname, "/agents")) return !canAccessPage("chat");
+        if (matchesPath(pathname, "/approvals")) return !canAccessPage("chat");
+        if (matchesPath(pathname, "/triggers")) return !canAccessPage("settings");
         if (matchesPath(pathname, "/chat")) return !canAccessPage("chat");
         if (matchesPath(pathname, "/activity")) return !canAccessPage("activity");
         if (matchesPath(pathname, "/departments")) return !canAccessPage("departments");
@@ -193,10 +198,8 @@ export default function ClientLayout({ children }: { children: React.ReactNode }
         <ColorProvider>
             <ToastProvider>
                 <PermissionsProvider>
-                    <GroqLimitProvider>
-                        <Shell>{children}</Shell>
-                        <DriveSyncInbox />
-                    </GroqLimitProvider>
+                    <Shell>{children}</Shell>
+                    <DriveSyncInbox />
                 </PermissionsProvider>
             </ToastProvider>
         </ColorProvider>

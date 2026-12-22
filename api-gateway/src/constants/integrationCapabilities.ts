@@ -83,6 +83,15 @@ export const PROVIDER_CAPABILITIES: Record<IntegrationProviderId, IntegrationPro
         middlewarePush: false,
         erpWriteBack: false,
     },
+    searxng: {
+        pullSchedule: false,
+        pullManual: false,
+        pushIngest: false,
+        recordIngest: false,
+        remoteTest: true,
+        middlewarePush: false,
+        erpWriteBack: false,
+    },
     sql_csv_drop: { ...DEFAULT, remoteTest: false },
 };
 

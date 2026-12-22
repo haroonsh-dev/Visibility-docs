@@ -1,6 +1,6 @@
 import { getAuthValue } from './authSession';
 
-const API_BASE = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:5100/api';
+const API_BASE = (process.env.NEXT_PUBLIC_API_URL || '/api').replace(/\/$/, '');
 
 export function getDocumentPreviewUrl(documentId: string): string {
     const token = getAuthValue('accessToken') || getAuthValue('token');

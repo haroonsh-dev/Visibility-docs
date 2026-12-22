@@ -6,7 +6,6 @@ import {
     CheckCircle2,
     ChevronDown,
     FileText,
-    Loader2,
     Plus,
     RefreshCw,
     ShieldAlert,
@@ -19,13 +18,14 @@ import AgentApprovalCard from "@/components/AgentApprovalCard";
 import AgentStepTrace from "@/components/AgentStepTrace";
 import WorkspaceChatMarkdown from "@/components/WorkspaceChatMarkdown";
 import AgentWorkspaceComposer from "@/components/AgentWorkspaceComposer";
+import AgentThinkingIndicator from "@/components/AgentThinkingIndicator";
 import AgentWorkspaceContextDrawer from "@/components/AgentWorkspaceContextDrawer";
 import AgentWorkspaceArtifactPane, { type WorkspaceArtifact } from "@/components/AgentWorkspaceArtifactPane";
 import AgentWorkspaceDashboard from "@/components/AgentWorkspaceDashboard";
 import AgentWorkspaceRunsPanel from "@/components/AgentWorkspaceRunsPanel";
 import AgentWorkspaceUploadModal from "@/components/AgentWorkspaceUploadModal";
 import {
-    fetchAgentProvidersWithCatalog,
+    fetchAgentProviders,
     fetchAgentRuns,
     fetchApprovals,
     fetchUndoActions,
@@ -36,11 +36,6 @@ import {
     type UndoActionItem,
 } from "@/lib/agentRuns";
 import { listAgentTriggers, type AgentTrigger } from "@/lib/agentTriggers";
-import {
-    AI_MODEL_CATALOG,
-    type AIModelOption,
-    type AIProvider,
-} from "@/lib/aiModels";
 import type { AnalyticsAgentId } from "@/lib/documentAgents";
 import { agentChatPath } from "@/lib/documentAgents";
 import type { AgentWorkspaceMeta } from "@/lib/agentWorkspace";
@@ -65,6 +60,7 @@ import { deriveProcurementSnapshot } from "@/lib/agentWorkspaceProcurement";
 import { deriveComplianceSnapshot } from "@/lib/agentWorkspaceCompliance";
 import { useAgentPortfolio } from "@/hooks/useAgentPortfolio";
 import { useHrShortlist } from "@/hooks/useHrShortlist";
+import { usePermissions } from "@/context/PermissionsContext";
 import {
     fetchOAuthStatuses,
     startProviderOAuth,
@@ -161,6 +157,9 @@ export default function AgentWorkspaceShell({
     initialPrompt,
 }: Props) {
     const router = useRouter();
+    const { role, canAccessPage } = usePermissions();
+    const canLoadTriggers = role === "admin" || role === "superAdmin" || canAccessPage("settings");
+    const canLoadOAuth = role === "admin" || (role === "team" && canAccessPage("integrations"));
     const Icon = meta.icon;
 
     // Tab + Adaptive Hybrid default
@@ -193,7 +192,6 @@ export default function AgentWorkspaceShell({
     const [sending, setSending] = useState(false);
     const [agentMode, setAgentMode] = useState(true); // Action Mode ON by default
     const [providers, setProviders] = useState<AgentProviderOption[]>([]);
-    const [modelCatalog, setModelCatalog] = useState<Record<AIProvider, AIModelOption[]>>(AI_MODEL_CATALOG);
     const [selectedProvider, setSelectedProvider] = useState<string>("");
     const scrollRef = useRef<HTMLDivElement>(null);
     const abortRef = useRef<AbortController | null>(null);
@@ -321,18 +319,26 @@ export default function AgentWorkspaceShell({
         saveAgentThreads(agentId, threads);
     }, [agentId, threads, hydratedThreads]);
 
-    // Load LLM providers + model catalog (IDs only)
+    // Load configured backend LLM providers (exact saved model IDs only)
     useEffect(() => {
         let cancelled = false;
-        void fetchAgentProvidersWithCatalog()
-            .then(({ providers: rows, modelCatalog: catalog }) => {
-                if (!cancelled) {
-                    setProviders(rows);
-                    if (catalog) setModelCatalog(catalog);
-                }
+        void fetchAgentProviders()
+            .then((rows) => {
+                if (cancelled) return;
+                setProviders(rows);
+                setSelectedProvider((prev) => {
+                    const validKeys = rows
+                        .filter((r) => Boolean(r.model?.trim()))
+                        .map((r) => `${r.provider}::${r.model.trim()}`);
+                    if (prev && validKeys.includes(prev)) return prev;
+                    return validKeys[0] || "";
+                });
             })
             .catch(() => {
-                if (!cancelled) setProviders([]);
+                if (!cancelled) {
+                    setProviders([]);
+                    setSelectedProvider("");
+                }
             });
         return () => {
             cancelled = true;
@@ -347,7 +353,9 @@ export default function AgentWorkspaceShell({
                 fetchAgentRuns(undefined, agentId).catch(() => []),
                 fetchApprovals("pending", agentId).catch(() => []),
                 fetchUndoActions("all", agentId).catch(() => []),
-                listAgentTriggers().catch(() => ({ triggers: [], templates: [] })),
+                canLoadTriggers
+                    ? listAgentTriggers().catch(() => ({ triggers: [], templates: [] }))
+                    : Promise.resolve({ triggers: [], templates: [] }),
             ]);
             setAgentRuns(runsRes);
             setAgentApprovals(aprRes);
@@ -356,7 +364,7 @@ export default function AgentWorkspaceShell({
         } finally {
             setOpsLoading(false);
         }
-    }, [agentId]);
+    }, [agentId, canLoadTriggers]);
 
     useEffect(() => {
         let cancelled = false;
@@ -365,7 +373,9 @@ export default function AgentWorkspaceShell({
                 fetchAgentRuns(undefined, agentId).catch(() => []),
                 fetchApprovals("pending", agentId).catch(() => []),
                 fetchUndoActions("all", agentId).catch(() => []),
-                listAgentTriggers().catch(() => ({ triggers: [], templates: [] })),
+                canLoadTriggers
+                    ? listAgentTriggers().catch(() => ({ triggers: [], templates: [] }))
+                    : Promise.resolve({ triggers: [], templates: [] }),
             ]);
             if (cancelled) return;
             setAgentRuns(runsRes);
@@ -376,10 +386,11 @@ export default function AgentWorkspaceShell({
         return () => {
             cancelled = true;
         };
-    }, [agentId]);
+    }, [agentId, canLoadTriggers]);
 
     // Fetch OAuth status silently (for 1-click Connect inside Tools drawer)
     useEffect(() => {
+        if (!canLoadOAuth) return;
         let cancelled = false;
         void fetchOAuthStatuses()
             .then((data) => {
@@ -391,7 +402,7 @@ export default function AgentWorkspaceShell({
         return () => {
             cancelled = true;
         };
-    }, []);
+    }, [canLoadOAuth]);
 
     // Listen for OAuth popup completion
     useEffect(() => {
@@ -477,6 +488,7 @@ export default function AgentWorkspaceShell({
                     method: "POST",
                     body: JSON.stringify(body),
                     signal: abortRef.current.signal,
+                    timeoutMs: agentMode ? 180_000 : 90_000,
                 });
                 const nextSessionId = data?.data?.sessionId ? String(data.data.sessionId) : currentSessionId;
                 const reply = String(data?.data?.reply || "No response.");
@@ -520,6 +532,7 @@ export default function AgentWorkspaceShell({
                     runId: data?.data?.runId,
                     provider: data?.data?.provider || null,
                     model: data?.data?.model || null,
+                    fallbackFrom: data?.data?.fallbackFrom || null,
                     steps: steps as unknown as Array<Record<string, unknown>> | undefined,
                     pendingApprovals: pendingApprovals as unknown as Array<Record<string, unknown>> | undefined,
                     artifact,
@@ -1010,10 +1023,23 @@ export default function AgentWorkspaceShell({
                                                         </div>
                                                     )}
 
-                                                    {m.provider && m.model && (
-                                                        <p className="text-[10px] text-foreground-muted font-mono">
-                                                            via {m.provider} / {m.model}
-                                                        </p>
+                                                    {m.model && (
+                                                        <div className="flex flex-wrap items-center gap-2 text-[10px] font-mono">
+                                                            <span
+                                                                className="text-foreground-muted"
+                                                                title={m.provider || undefined}
+                                                            >
+                                                                {m.model}
+                                                            </span>
+                                                            {m.fallbackFrom && (
+                                                                <span
+                                                                    title={m.fallbackFrom.reason}
+                                                                    className="rounded-md border border-amber-400/50 bg-amber-50 px-1.5 py-0.5 text-[9.5px] font-sans text-amber-800"
+                                                                >
+                                                                    Fallback from {m.fallbackFrom.provider}/{m.fallbackFrom.model}
+                                                                </span>
+                                                            )}
+                                                        </div>
                                                     )}
                                                 </div>
                                             );
@@ -1021,10 +1047,10 @@ export default function AgentWorkspaceShell({
                                     )}
 
                                     {sending && (
-                                        <div className="flex items-center gap-2 text-xs text-foreground-muted">
-                                            <Loader2 size={14} className="animate-spin text-sky-600" />
-                                            <span>{agentMode ? "Running agent…" : "Thinking…"}</span>
-                                        </div>
+                                        <AgentThinkingIndicator
+                                            agentMode={agentMode}
+                                            accent={meta.accent}
+                                        />
                                     )}
                                 </div>
                             </div>
@@ -1048,7 +1074,6 @@ export default function AgentWorkspaceShell({
                                         agentMode={agentMode}
                                         onToggleAgentMode={() => setAgentMode((v) => !v)}
                                         providers={providers}
-                                        modelCatalog={modelCatalog}
                                         selectedProvider={selectedProvider}
                                         onSelectedProviderChange={setSelectedProvider}
                                     />

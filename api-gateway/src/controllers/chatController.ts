@@ -65,7 +65,7 @@ async function resolveChatProviderConfig(
 
     if (provider) {
         filter.provider = provider as AIProvider;
-        const key = await ApiKey.findOne(filter).lean();
+        const key = await ApiKey.findOne(filter).sort({ isPrimary: -1, updatedAt: -1 }).lean();
         if (key?.apiKey) {
             return {
                 provider: key.provider,
@@ -74,6 +74,33 @@ async function resolveChatProviderConfig(
                 baseUrl: key.baseUrl || null,
             };
         }
+        // Check legacy Organization.groqApiKey ONLY if caller asked for groq
+        if (provider === 'groq' && organizationId) {
+            const org = await Organization.findOne({ organizationId }).lean();
+            if (org?.groqApiKey) {
+                return {
+                    provider: 'groq',
+                    apiKey: org.groqApiKey,
+                    model: model || DEFAULT_MODELS_BY_PROVIDER.groq,
+                    baseUrl: 'https://api.groq.com/openai/v1',
+                };
+            }
+        }
+        // Check global active key strictly for the requested provider
+        const globalForProvider = await ApiKey.findOne({
+            isActive: true,
+            provider: provider as AIProvider,
+        }).sort({ isPrimary: -1, updatedAt: -1 }).lean();
+        if (globalForProvider?.apiKey) {
+            return {
+                provider: globalForProvider.provider,
+                apiKey: globalForProvider.apiKey,
+                model: model || globalForProvider.aiModel || '',
+                baseUrl: globalForProvider.baseUrl || null,
+            };
+        }
+        // Never silently hijack an explicitly requested provider to a different vendor
+        return null;
     } else {
         const keys = await ApiKey.find(filter).sort({ createdAt: 1 }).lean();
         const primary = keys.find((k) => k.provider === 'groq') || keys[0];
@@ -174,6 +201,7 @@ export const chatWithDocuments = async (req: Request, res: Response, next: NextF
                         chatScope,
                         model: result.model || 'agent-runtime',
                         provider: result.provider,
+                        fallbackFrom: result.fallbackFrom || null,
                         agentId: result.agentId,
                         runId: result.runId,
                         runStatus: result.status,

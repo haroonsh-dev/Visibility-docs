@@ -33,6 +33,9 @@ type AllProps = {
     onChange: (val: string) => void;
     items: ComboboxModelItem[];
     autoLabel?: string;
+    allowAuto?: boolean;
+    allowCustom?: boolean;
+    showProviderTag?: boolean;
     configuredProviders?: AIProvider[];
     settingsHref?: string;
     placeholder?: string;
@@ -297,15 +300,23 @@ function AllModelCombobox(props: AllProps) {
         );
     }, [props.items, qLower]);
 
+    const allowAuto = props.allowAuto ?? true;
+    const allowCustom = props.allowCustom ?? true;
+    const showProviderTag = props.showProviderTag ?? true;
+    const showSearch = allowCustom || props.items.length > 4;
+
     // Never hijack an exact model ID belonging to an unconfigured provider (e.g. don't send gemini-helium to groq!)
     const exactKnownMatch = props.items.some((item) => item.modelId.toLowerCase() === qLower);
-    const canAddCustom = Boolean(trimmed && !exactKnownMatch && activeCustomProvider);
+    const canAddCustom = Boolean(allowCustom && trimmed && !exactKnownMatch && activeCustomProvider);
 
     const displayLabel = useMemo(() => {
-        if (!props.value) return props.autoLabel || "Auto";
-        const [, mod] = props.value.split("::");
-        return mod || props.value;
-    }, [props.value, props.autoLabel]);
+        if (props.value) {
+            const [, mod] = props.value.split("::");
+            return mod || props.value;
+        }
+        if (allowAuto) return props.autoLabel || "Auto";
+        return props.items[0]?.modelId || props.placeholder || "No model";
+    }, [props.value, props.autoLabel, props.items, props.placeholder, allowAuto]);
 
     const selectableRows = useMemo(() => {
         const list: {
@@ -316,7 +327,7 @@ function AllModelCombobox(props: AllProps) {
             isCustom?: boolean;
             item?: ComboboxModelItem;
         }[] = [];
-        if (!qLower || (props.autoLabel || "auto").toLowerCase().includes(qLower)) {
+        if (allowAuto && (!qLower || (props.autoLabel || "auto").toLowerCase().includes(qLower))) {
             list.push({ key: "__auto__", value: "", label: props.autoLabel || "Auto", isAuto: true });
         }
         for (const item of filteredItems) {
@@ -333,7 +344,7 @@ function AllModelCombobox(props: AllProps) {
             });
         }
         return list;
-    }, [filteredItems, qLower, props.autoLabel, canAddCustom, activeCustomProvider, trimmed]);
+    }, [filteredItems, qLower, props.autoLabel, allowAuto, canAddCustom, activeCustomProvider, trimmed]);
 
     const missingItems = useMemo(() => filteredItems.filter((i) => !i.configured), [filteredItems]);
 
@@ -369,46 +380,48 @@ function AllModelCombobox(props: AllProps) {
                         placement === "up" ? "bottom-full mb-1.5" : "top-full mt-1.5"
                     )}
                 >
-                    <div className="flex items-center gap-1.5 px-2.5 py-2 border-b border-border bg-surface-2/40">
-                        <Search size={12} className="text-foreground-muted shrink-0" />
-                        <input
-                            ref={inputRef}
-                            type="text"
-                            value={query}
-                            onChange={(e) => {
-                                setQuery(e.target.value);
-                                setHighlight(0);
-                            }}
-                            onKeyDown={(e) => {
-                                if (e.key === "Escape") {
-                                    setOpen(false);
-                                    setQuery("");
-                                } else if (e.key === "ArrowDown") {
-                                    e.preventDefault();
-                                    setHighlight((h) => Math.min(selectableRows.length - 1, h + 1));
-                                } else if (e.key === "ArrowUp") {
-                                    e.preventDefault();
-                                    setHighlight((h) => Math.max(0, h - 1));
-                                } else if (e.key === "Enter" && selectableRows.length > 0) {
-                                    e.preventDefault();
-                                    const row = selectableRows[Math.min(highlight, selectableRows.length - 1)];
-                                    if (row) pickValue(row.value);
-                                }
-                            }}
-                            placeholder={props.placeholder || "Search model ID…"}
-                            className="w-full bg-transparent text-[11px] font-mono text-foreground placeholder:text-foreground-muted focus:outline-none"
-                        />
-                        {query && (
-                            <button
-                                type="button"
-                                onClick={() => setQuery("")}
-                                className="text-foreground-muted hover:text-foreground"
-                                aria-label="Clear search"
-                            >
-                                <X size={11} />
-                            </button>
-                        )}
-                    </div>
+                    {showSearch && (
+                        <div className="flex items-center gap-1.5 px-2.5 py-2 border-b border-border bg-surface-2/40">
+                            <Search size={12} className="text-foreground-muted shrink-0" />
+                            <input
+                                ref={inputRef}
+                                type="text"
+                                value={query}
+                                onChange={(e) => {
+                                    setQuery(e.target.value);
+                                    setHighlight(0);
+                                }}
+                                onKeyDown={(e) => {
+                                    if (e.key === "Escape") {
+                                        setOpen(false);
+                                        setQuery("");
+                                    } else if (e.key === "ArrowDown") {
+                                        e.preventDefault();
+                                        setHighlight((h) => Math.min(selectableRows.length - 1, h + 1));
+                                    } else if (e.key === "ArrowUp") {
+                                        e.preventDefault();
+                                        setHighlight((h) => Math.max(0, h - 1));
+                                    } else if (e.key === "Enter" && selectableRows.length > 0) {
+                                        e.preventDefault();
+                                        const row = selectableRows[Math.min(highlight, selectableRows.length - 1)];
+                                        if (row) pickValue(row.value);
+                                    }
+                                }}
+                                placeholder={props.placeholder || "Search model ID…"}
+                                className="w-full bg-transparent text-[11px] font-mono text-foreground placeholder:text-foreground-muted focus:outline-none"
+                            />
+                            {query && (
+                                <button
+                                    type="button"
+                                    onClick={() => setQuery("")}
+                                    className="text-foreground-muted hover:text-foreground"
+                                    aria-label="Clear search"
+                                >
+                                    <X size={11} />
+                                </button>
+                            )}
+                        </div>
+                    )}
 
                     {canAddCustom && configuredProviders.length > 1 && (
                         <div className="px-2.5 py-1.5 border-b border-border/60 bg-surface-2/20 flex items-center gap-1 flex-wrap">
@@ -433,7 +446,9 @@ function AllModelCombobox(props: AllProps) {
 
                     <div className="max-h-60 overflow-y-auto p-1 space-y-0.5">
                         {selectableRows.map((row, idx) => {
-                            const selected = props.value === row.value;
+                            const selected = props.value
+                                ? props.value === row.value
+                                : !allowAuto && idx === 0 && !row.isAuto;
                             return (
                                 <button
                                     key={row.key}
@@ -443,6 +458,7 @@ function AllModelCombobox(props: AllProps) {
                                     type="button"
                                     role="option"
                                     aria-selected={selected}
+                                    title={row.item?.providerLabel || row.item?.provider}
                                     onMouseEnter={() => setHighlight(idx)}
                                     onClick={() => pickValue(row.value)}
                                     className={cn(
@@ -465,7 +481,7 @@ function AllModelCombobox(props: AllProps) {
                                             {row.isCustom ? `${activeCustomProvider} / ${row.label}` : row.label}
                                         </span>
                                     </span>
-                                    {row.item?.provider && !row.isAuto && !row.isCustom && (
+                                    {showProviderTag && row.item?.provider && !row.isAuto && !row.isCustom && (
                                         <span className="text-[9px] text-foreground-muted shrink-0">
                                             {row.item.provider}
                                         </span>

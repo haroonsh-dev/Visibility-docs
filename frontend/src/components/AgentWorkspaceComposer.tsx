@@ -4,12 +4,7 @@ import React, { useEffect, useMemo, useRef } from "react";
 import { ArrowUp, Paperclip, Square, Zap } from "lucide-react";
 import UnifiedModelCombobox, { type ComboboxModelItem } from "@/components/UnifiedModelCombobox";
 import type { AgentProviderOption } from "@/lib/agentRuns";
-import {
-    AI_MODEL_CATALOG,
-    PROVIDER_GROUP_LABELS,
-    type AIModelOption,
-    type AIProvider,
-} from "@/lib/aiModels";
+import { PROVIDER_GROUP_LABELS } from "@/lib/aiModels";
 import { cn } from "@/lib/utils";
 
 type Props = {
@@ -24,7 +19,6 @@ type Props = {
     agentMode: boolean;
     onToggleAgentMode: () => void;
     providers: AgentProviderOption[];
-    modelCatalog: Record<AIProvider, AIModelOption[]>;
     selectedProvider: string;
     onSelectedProviderChange: (val: string) => void;
     className?: string;
@@ -42,7 +36,6 @@ export default function AgentWorkspaceComposer({
     agentMode,
     onToggleAgentMode,
     providers,
-    modelCatalog,
     selectedProvider,
     onSelectedProviderChange,
     className,
@@ -59,49 +52,23 @@ export default function AgentWorkspaceComposer({
 
     const comboboxItems = useMemo<ComboboxModelItem[]>(() => {
         const items: ComboboxModelItem[] = [];
-        const configuredSet = new Set(providers.map((p) => p.provider));
         const seen = new Set<string>();
-        const catalog = modelCatalog || AI_MODEL_CATALOG;
-
         for (const p of providers) {
-            const models =
-                p.models && p.models.length > 0
-                    ? p.models
-                    : catalog[p.provider]?.length
-                      ? catalog[p.provider]
-                      : [{ id: p.model, label: p.model }];
-            for (const mod of models) {
-                const val = `${p.provider}::${mod.id}`;
-                if (seen.has(val)) continue;
-                seen.add(val);
-                items.push({
-                    value: val,
-                    modelId: mod.id,
-                    provider: p.provider,
-                    providerLabel: PROVIDER_GROUP_LABELS[p.provider] || p.label,
-                    configured: true,
-                });
-            }
-        }
-
-        const orderedGroups: AIProvider[] = ["anthropic", "gemini", "openai", "groq"];
-        for (const prov of orderedGroups) {
-            if (configuredSet.has(prov)) continue;
-            for (const mod of catalog[prov] || []) {
-                const val = `${prov}::${mod.id}`;
-                if (seen.has(val)) continue;
-                seen.add(val);
-                items.push({
-                    value: val,
-                    modelId: mod.id,
-                    provider: prov,
-                    providerLabel: PROVIDER_GROUP_LABELS[prov],
-                    configured: false,
-                });
-            }
+            const modelId = (p.model || "").trim();
+            if (!modelId) continue;
+            const val = `${p.provider}::${modelId}`;
+            if (seen.has(val)) continue;
+            seen.add(val);
+            items.push({
+                value: val,
+                modelId,
+                provider: p.provider,
+                providerLabel: PROVIDER_GROUP_LABELS[p.provider] || p.label,
+                configured: true,
+            });
         }
         return items;
-    }, [providers, modelCatalog]);
+    }, [providers]);
 
     return (
         <div
@@ -163,11 +130,14 @@ export default function AgentWorkspaceComposer({
                                 mode="all"
                                 value={selectedProvider}
                                 onChange={onSelectedProviderChange}
-                                autoLabel={providers.length > 0 ? `Auto (${providers.length})` : "Auto"}
-                                configuredProviders={Array.from(new Set(providers.map((p) => p.provider)))}
+                                autoLabel="Auto"
+                                allowAuto={comboboxItems.length > 1}
+                                allowCustom={false}
+                                showProviderTag={false}
+                                disabled={comboboxItems.length === 0}
                                 settingsHref="/admin/settings"
                                 placement="up"
-                                placeholder="Search model ID…"
+                                placeholder="No model configured"
                                 items={comboboxItems}
                             />
                         </div>

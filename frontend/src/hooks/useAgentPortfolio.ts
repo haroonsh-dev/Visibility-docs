@@ -27,7 +27,9 @@ export function useAgentPortfolio(agentId: AnalyticsAgentId | null, enabled = tr
         if (!agentId || !enabled) return;
         setLoading(true);
         try {
-            const data = await apiRequest("/docs/documents?limit=200&sort=-createdAt");
+            const data = await apiRequest(
+                `/docs/documents?agent=${encodeURIComponent(agentId)}&limit=200&sort=-createdAt`
+            );
             const rows = (data?.data?.documents || []) as AgentVaultDoc[];
             setDocs(rows.filter((d) => resolveDocAgent(d) === agentId));
         } catch {
@@ -38,8 +40,23 @@ export function useAgentPortfolio(agentId: AnalyticsAgentId | null, enabled = tr
     }, [agentId, enabled]);
 
     useEffect(() => {
-        void load();
-    }, [load]);
+        if (!agentId || !enabled) return;
+        let cancelled = false;
+        (async () => {
+            try {
+                const data = await apiRequest(
+                    `/docs/documents?agent=${encodeURIComponent(agentId)}&limit=200&sort=-createdAt`
+                );
+                const rows = (data?.data?.documents || []) as AgentVaultDoc[];
+                if (!cancelled) setDocs(rows.filter((d) => resolveDocAgent(d) === agentId));
+            } catch {
+                if (!cancelled) setDocs([]);
+            }
+        })();
+        return () => {
+            cancelled = true;
+        };
+    }, [agentId, enabled]);
 
     return { docs, loading, refresh: load };
 }

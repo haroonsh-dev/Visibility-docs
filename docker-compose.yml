@@ -45,11 +45,23 @@ services:
       - AI_SERVICE_URL=http://ai-backend:8000
       - AI_SERVICE_ENABLED=true
       - SHARED_STORAGE_PATH=/shared-storage
+      - SEARXNG_BASE_URL=http://searxng:8080
     depends_on:
       mongo:
         condition: service_healthy
       ai-backend:
         condition: service_started
+    restart: unless-stopped
+
+  searxng:
+    image: searxng/searxng:latest
+    ports:
+      - "127.0.0.1:8088:8080"
+    volumes:
+      - ./infra/searxng:/etc/searxng:rw
+    environment:
+      - TZ=UTC
+      - BASE_URL=http://localhost:8088/
     restart: unless-stopped
 
   frontend:

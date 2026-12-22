@@ -1,0 +1,16 @@
+# Minimal SearXNG configuration enabling the JSON API for Visibility Docs AI agents.
+# Start locally with: docker compose up -d searxng
+# Note: replace `secret_key` with a random value (`openssl rand -hex 32`) before any non-local deployment.
+use_default_settings: true
+
+server:
+  secret_key: "change-me-before-public-deployment-searxng"
+  bind_address: "0.0.0.0"
+  port: 8080
+  limiter: false
+
+search:
+  safe_search: 1
+  formats:
+    - html
+    - json

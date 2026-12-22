@@ -7,19 +7,15 @@ import WorkspaceChatMarkdown from "@/components/WorkspaceChatMarkdown";
 import ChatComposer from "@/components/ChatComposer";
 import AgentApprovalCard from "@/components/AgentApprovalCard";
 import AgentStepTrace from "@/components/AgentStepTrace";
+import AgentThinkingIndicator from "@/components/AgentThinkingIndicator";
 import UnifiedModelCombobox, { type ComboboxModelItem } from "@/components/UnifiedModelCombobox";
 import {
-    fetchAgentProvidersWithCatalog,
+    fetchAgentProviders,
     type AgentProviderOption,
     type AgentStepTraceItem,
     type PendingApprovalItem,
 } from "@/lib/agentRuns";
-import {
-    AI_MODEL_CATALOG,
-    PROVIDER_GROUP_LABELS,
-    type AIModelOption,
-    type AIProvider,
-} from "@/lib/aiModels";
+import { PROVIDER_GROUP_LABELS } from "@/lib/aiModels";
 import type { AnalyticsAgentId } from "@/lib/documentAgents";
 import { agentChatPath } from "@/lib/documentAgents";
 import { AGENT_QUICK_ASKS } from "@/lib/agentWorkspace";
@@ -74,7 +70,6 @@ export default forwardRef<AgentWorkspaceChatRailHandle, Props>(function AgentWor
     const [hydrated, setHydrated] = useState(false);
     const [agentMode, setAgentMode] = useState(false);
     const [providers, setProviders] = useState<AgentProviderOption[]>([]);
-    const [modelCatalog, setModelCatalog] = useState<Record<AIProvider, AIModelOption[]>>(AI_MODEL_CATALOG);
     const [selectedProvider, setSelectedProvider] = useState<string>("");
     const scrollRef = useRef<HTMLDivElement>(null);
     const abortRef = useRef<AbortController | null>(null);
@@ -82,15 +77,23 @@ export default forwardRef<AgentWorkspaceChatRailHandle, Props>(function AgentWor
     useEffect(() => {
         if (!agentMode) return;
         let cancelled = false;
-        void fetchAgentProvidersWithCatalog()
-            .then(({ providers: rows, modelCatalog: catalog }) => {
-                if (!cancelled) {
-                    setProviders(rows);
-                    if (catalog) setModelCatalog(catalog);
-                }
+        void fetchAgentProviders()
+            .then((rows) => {
+                if (cancelled) return;
+                setProviders(rows);
+                setSelectedProvider((prev) => {
+                    const validKeys = rows
+                        .filter((r) => Boolean(r.model?.trim()))
+                        .map((r) => `${r.provider}::${r.model.trim()}`);
+                    if (prev && validKeys.includes(prev)) return prev;
+                    return validKeys[0] || "";
+                });
             })
             .catch(() => {
-                if (!cancelled) setProviders([]);
+                if (!cancelled) {
+                    setProviders([]);
+                    setSelectedProvider("");
+                }
             });
         return () => {
             cancelled = true;
@@ -145,6 +148,7 @@ export default forwardRef<AgentWorkspaceChatRailHandle, Props>(function AgentWor
                     method: "POST",
                     body: JSON.stringify(body),
                     signal: abortRef.current.signal,
+                    timeoutMs: agentMode ? 180_000 : 90_000,
                 });
                 if (data?.data?.sessionId) setSessionId(data.data.sessionId);
                 const reply = String(data?.data?.reply || "No response.");
@@ -269,53 +273,31 @@ export default forwardRef<AgentWorkspaceChatRailHandle, Props>(function AgentWor
                             mode="all"
                             value={selectedProvider}
                             onChange={setSelectedProvider}
-                            autoLabel={`Auto (${providers.length})`}
-                            configuredProviders={Array.from(new Set(providers.map((p) => p.provider)))}
+                            autoLabel="Auto"
+                            allowAuto={providers.filter((p) => Boolean(p.model?.trim())).length > 1}
+                            allowCustom={false}
+                            showProviderTag={false}
+                            disabled={providers.filter((p) => Boolean(p.model?.trim())).length === 0}
                             settingsHref="/admin/settings"
                             placement="down"
-                            placeholder="Search model ID…"
+                            placeholder="No model configured"
                             className="flex-1 min-w-0"
                             items={(() => {
                                 const items: ComboboxModelItem[] = [];
-                                const configuredSet = new Set(providers.map((p) => p.provider));
                                 const seen = new Set<string>();
-
                                 for (const p of providers) {
-                                    const models =
-                                        p.models && p.models.length > 0
-                                            ? p.models
-                                            : modelCatalog[p.provider]?.length
-                                              ? modelCatalog[p.provider]
-                                              : [{ id: p.model, label: p.model }];
-                                    for (const mod of models) {
-                                        const val = `${p.provider}::${mod.id}`;
-                                        if (seen.has(val)) continue;
-                                        seen.add(val);
-                                        items.push({
-                                            value: val,
-                                            modelId: mod.id,
-                                            provider: p.provider,
-                                            providerLabel: PROVIDER_GROUP_LABELS[p.provider] || p.label,
-                                            configured: true,
-                                        });
-                                    }
-                                }
-
-                                const orderedGroups: AIProvider[] = ["anthropic", "gemini", "openai", "groq"];
-                                for (const prov of orderedGroups) {
-                                    if (configuredSet.has(prov)) continue;
-                                    for (const mod of modelCatalog[prov] || []) {
-                                        const val = `${prov}::${mod.id}`;
-                                        if (seen.has(val)) continue;
-                                        seen.add(val);
-                                        items.push({
-                                            value: val,
-                                            modelId: mod.id,
-                                            provider: prov,
-                                            providerLabel: PROVIDER_GROUP_LABELS[prov],
-                                            configured: false,
-                                        });
-                                    }
+                                    const modelId = (p.model || "").trim();
+                                    if (!modelId) continue;
+                                    const val = `${p.provider}::${modelId}`;
+                                    if (seen.has(val)) continue;
+                                    seen.add(val);
+                                    items.push({
+                                        value: val,
+                                        modelId,
+                                        provider: p.provider,
+                                        providerLabel: PROVIDER_GROUP_LABELS[p.provider] || p.label,
+                                        configured: true,
+                                    });
                                 }
                                 return items;
                             })()}
@@ -368,9 +350,12 @@ export default forwardRef<AgentWorkspaceChatRailHandle, Props>(function AgentWor
                             {m.role === "assistant" ? (
                                 <>
                                     <WorkspaceChatMarkdown content={m.content} />
-                                    {m.provider && m.model && (
-                                        <p className="mt-1.5 text-[9px] text-foreground-muted font-mono">
-                                            via {m.provider} / {m.model}
+                                    {m.model && (
+                                        <p
+                                            className="mt-1.5 text-[9px] text-foreground-muted font-mono"
+                                            title={m.provider || undefined}
+                                        >
+                                            {m.model}
                                         </p>
                                     )}
                                     {m.pendingApprovals && m.pendingApprovals.length > 0 && (
@@ -427,10 +412,12 @@ export default forwardRef<AgentWorkspaceChatRailHandle, Props>(function AgentWor
                     </div>
                 )}
                 {sending && (
-                    <div className="flex items-center gap-2 text-xs text-foreground-muted px-2">
-                        <Loader2 size={14} className="animate-spin" style={{ color: accent }} />
-                        Thinking…
-                    </div>
+                    <AgentThinkingIndicator
+                        agentMode={agentMode}
+                        accent={accent}
+                        compact
+                        className="px-2"
+                    />
                 )}
             </div>
 

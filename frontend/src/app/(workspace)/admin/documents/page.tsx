@@ -268,25 +268,25 @@ function AdminDocumentsContent() {
                     {(q || scoreFilter || statusFilter || fileTypeFilter || duplicatesOnly || sortPreset !== "newest") && (
                         <div className="flex flex-wrap items-center gap-2 mt-3">
                             {q && (
-                                <span className="inline-flex items-center gap-1.5 rounded-full border border-white/10 bg-white/5 px-2.5 py-1 text-[11px] text-slate-300">
+                                <span className="inline-flex items-center gap-1.5 rounded-full border border-border bg-surface-2 px-2.5 py-1 text-[11px] text-foreground">
                                     “{q}”
-                                    <button type="button" onClick={() => { setSearchInput(""); setQ(""); setPagination((prev) => ({ ...prev, page: 1 })); }} className="hover:text-white" aria-label="Clear search">
+                                    <button type="button" onClick={() => { setSearchInput(""); setQ(""); setPagination((prev) => ({ ...prev, page: 1 })); }} className="text-foreground-muted hover:text-foreground" aria-label="Clear search">
                                         <X size={11} />
                                     </button>
                                 </span>
                             )}
                             {statusFilter && (
-                                <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/20 bg-emerald-500/10 px-2.5 py-1 text-[11px] text-emerald-300">
+                                <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-[11px] text-emerald-700">
                                     {STATUS_OPTIONS.find((o) => o.value === statusFilter)?.label}
-                                    <button type="button" onClick={() => { setStatusFilter(""); setPagination((prev) => ({ ...prev, page: 1 })); }} className="hover:text-white" aria-label="Clear status">
+                                    <button type="button" onClick={() => { setStatusFilter(""); setPagination((prev) => ({ ...prev, page: 1 })); }} className="hover:text-emerald-900" aria-label="Clear status">
                                         <X size={11} />
                                     </button>
                                 </span>
                             )}
                             {scoreFilter && (
-                                <span className="inline-flex items-center gap-1.5 rounded-full border border-[rgba(56,182,255,0.2)] bg-blue-500/10 px-2.5 py-1 text-[11px] text-(--vb-blue-bright)">
+                                <span className="inline-flex items-center gap-1.5 rounded-full border border-sky-200 bg-sky-50 px-2.5 py-1 text-[11px] text-sky-700">
                                     {SCORE_FILTER_OPTIONS.find((o) => o.value === scoreFilter)?.label}
-                                    <button type="button" onClick={() => { setScoreFilter(""); setPagination((prev) => ({ ...prev, page: 1 })); }} className="hover:text-white" aria-label="Clear score">
+                                    <button type="button" onClick={() => { setScoreFilter(""); setPagination((prev) => ({ ...prev, page: 1 })); }} className="hover:text-sky-900" aria-label="Clear score">
                                         <X size={11} />
                                     </button>
                                 </span>
@@ -302,7 +302,7 @@ function AdminDocumentsContent() {
                     )}
                 </div>
 
-                {error && <div className="rounded-xl border border-red-500/30 bg-red-500/10 text-red-300 px-4 py-3 text-sm">{error}</div>}
+                {error && <div className="mx-5 mt-4 rounded-xl border border-rose-200 bg-rose-50 text-rose-700 px-4 py-3 text-sm">{error}</div>}
 
                 <div className="rounded-b-2xl">
                     {loading ? (

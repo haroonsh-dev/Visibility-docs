@@ -254,6 +254,15 @@ export const INTEGRATION_LINKS: Record<string, IntegrationLinkMeta> = {
         appLabel: "Open Webhook Tester",
         docsHint: "Test outbound payloads instantly with a temporary URL before pointing at production.",
     },
+    searxng: {
+        setupUrl: "https://docs.searxng.org/admin/settings/settings_search.html",
+        setupLabel: "Open SearXNG JSON API Docs",
+        appUrl: "https://github.com/searxng/searxng",
+        appLabel: "Open SearXNG GitHub",
+        docsHint: "Run `docker compose up -d searxng` (with `formats: [html, json]`) and enter http://localhost:8088. Zero API key required.",
+        errorHelpUrl: "https://docs.searxng.org/admin/settings/settings_search.html",
+        errorHelpLabel: "Check formats: [html, json] config",
+    },
     sql_csv_drop: {
         setupUrl: "https://docs.python.org/3/library/csv.html",
         setupLabel: "CSV Format Guide",

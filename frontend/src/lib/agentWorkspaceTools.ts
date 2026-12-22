@@ -305,6 +305,7 @@ export type AgentThreadMessage = {
     runId?: string;
     provider?: string | null;
     model?: string | null;
+    fallbackFrom?: { provider: string; model: string; reason: string } | null;
     steps?: Array<Record<string, unknown>>;
     pendingApprovals?: Array<Record<string, unknown>>;
     artifact?: {

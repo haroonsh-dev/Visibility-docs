@@ -55,11 +55,18 @@ export type LlmToolSpec = {
     jsonSchema: Record<string, unknown>;
 };
 
+export type LlmFallbackInfo = {
+    provider: AIProvider;
+    model: string;
+    reason: string;
+};
+
 export type LlmTurnResult = {
     content: string;
     toolCalls: LlmToolCall[];
     provider: AIProvider;
     model: string;
+    fallbackFrom?: LlmFallbackInfo | null;
 };
 
 export type CitationItem = {
@@ -156,4 +163,5 @@ export type AgentRunResult = {
     pendingApprovals: PendingApprovalSummary[];
     provider: AIProvider | null;
     model: string | null;
+    fallbackFrom?: LlmFallbackInfo | null;
 };

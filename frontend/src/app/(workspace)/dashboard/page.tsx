@@ -30,6 +30,12 @@ import { Badge, PageHeader } from "@/components/ui";
 import { apiRequest } from "@/lib/apiClient";
 import { downloadDashboardReport } from "@/lib/dashboardExport";
 import { usePermissions } from "@/context/PermissionsContext";
+import { usePlanAgents } from "@/hooks/usePlanAgents";
+import { AGENT_WORKSPACE_META, agentWorkspacePath } from "@/lib/agentWorkspace";
+import { isAnalyticsAgentId, resolveDocAgent } from "@/lib/documentAgents";
+import { fetchPendingApprovalCount } from "@/lib/agentRuns";
+import { listAgentTriggers } from "@/lib/agentTriggers";
+import { Zap, Plug, CheckSquare } from "lucide-react";
 
 type DashboardData = {
     stats: { total: number; processed: number; processing: number; failed: number };
@@ -77,6 +83,7 @@ const fadeUp = {
 
 function DashboardContent() {
     const { role, ready, canAccessPage, user: contextUser } = usePermissions();
+    const { agentOptions } = usePlanAgents();
     const isAdminView = role === "admin" || role === "superAdmin";
     const userId =
         typeof contextUser?.userId === "string" ? (contextUser.userId as string) : undefined;
@@ -102,6 +109,11 @@ function DashboardContent() {
     const [showCompanyModal, setShowCompanyModal] = useState(false);
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState<string | null>(null);
+    const [opsCounts, setOpsCounts] = useState<{
+        pendingApprovals: number;
+        connectedTools: number;
+        activeAutomations: number;
+    }>({ pendingApprovals: 0, connectedTools: 0, activeAutomations: 0 });
 
     // Identity comes from PermissionsContext (already cached + refreshed in background) —
     // no second /auth/me round trip on the dashboard critical path.
@@ -210,14 +222,31 @@ function DashboardContent() {
             }
 
             const isSuperAdmin = role === "superAdmin";
+            const canLoadIntegrations = !isSuperAdmin && (isAdminView || canAccessPage("integrations"));
 
-            const [statsRes, docsRes, deptRes, activityRes, superAdminRes] = await Promise.all([
+            const [statsRes, docsRes, deptRes, activityRes, superAdminRes, approvalsCount, integrationsRes, triggersRes] = await Promise.all([
                 apiRequest(`/docs/documents/stats?${statsParams}`).catch(() => null),
                 apiRequest(`/docs/documents?${params}`).catch(() => null),
                 isAdminView ? apiRequest(`/docs/departments`).catch(() => null) : Promise.resolve(null),
                 apiRequest(`/docs/activity?${activityParams}`).catch(() => null),
                 isSuperAdmin ? apiRequest("/docs/super-admin/admins").catch(() => null) : Promise.resolve(null),
+                isAdminView || canAccessPage("chat") ? fetchPendingApprovalCount().catch(() => 0) : Promise.resolve(0),
+                canLoadIntegrations ? apiRequest("/docs/integrations").catch(() => null) : Promise.resolve(null),
+                isAdminView || canAccessPage("settings") ? listAgentTriggers().catch(() => ({ triggers: [], templates: [] })) : Promise.resolve({ triggers: [], templates: [] }),
             ]);
+
+            const rawConns = integrationsRes?.data?.connections || integrationsRes?.data || [];
+            const activeConns = Array.isArray(rawConns)
+                ? rawConns.filter((c: { isActive?: boolean }) => c.isActive !== false).length
+                : 0;
+            const activeTrigs = Array.isArray(triggersRes?.triggers)
+                ? triggersRes.triggers.filter((t: { isActive?: boolean }) => t.isActive !== false).length
+                : 0;
+            setOpsCounts({
+                pendingApprovals: Number(approvalsCount || 0),
+                connectedTools: activeConns,
+                activeAutomations: activeTrigs,
+            });
 
             const docs = docsRes?.data?.documents || [];
             const departments = deptRes?.data?.departments || deptRes?.data || [];
@@ -275,7 +304,7 @@ function DashboardContent() {
         } finally {
             setLoading(false);
         }
-    }, [ready, isAdminView, role, userId, selectedCompany, buildData]);
+    }, [ready, isAdminView, role, userId, selectedCompany, buildData, canAccessPage]);
 
     useEffect(() => {
         loadDashboard();
@@ -352,24 +381,24 @@ function DashboardContent() {
                     initial={{ opacity: 0, y: 12 }}
                     animate={{ opacity: 1, y: 0 }}
                     transition={{ delay: 0.05, duration: 0.4 }}
-                    className="surface-card overflow-hidden border border-[rgba(56,182,255,0.2)] shadow-xl"
+                    className="rounded-2xl overflow-hidden border border-border bg-surface shadow-sm"
                 >
-                    <div className="p-5 sm:p-6 border-b border-white/8 bg-linear-to-r from-[rgba(56,182,255,0.1)] via-[rgba(56,182,255,0.05)] to-transparent flex flex-wrap items-center justify-between gap-4">
+                    <div className="p-5 sm:p-6 border-b border-border bg-surface-2/40 flex flex-wrap items-center justify-between gap-4">
                         <div className="flex items-center gap-3">
-                            <div className="h-11 w-11 rounded-xl bg-(--vb-blue) text-(--vb-color-primary-btn-fg) flex items-center justify-center shadow-md">
-                                <Building2 size={22} />
+                            <div className="h-10 w-10 rounded-xl bg-sky-600/12 text-sky-700 flex items-center justify-center border border-sky-200">
+                                <Building2 size={20} />
                             </div>
                             <div>
                                 <div className="flex items-center gap-2">
-                                    <h2 className="text-lg font-bold text-slate-900 dark:text-white">
-                                        Tenant & Company Directory
+                                    <h2 className="text-base font-bold text-foreground">
+                                        Tenant &amp; Company Directory
                                     </h2>
-                                    <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-[rgba(56,182,255,0.15)] text-(--vb-blue-dark) dark:text-(--vb-blue-bright) border border-[rgba(56,182,255,0.2)]">
+                                    <span className="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-sky-50 text-sky-700 border border-sky-200 tabular-nums">
                                         {adminsData.length} {adminsData.length === 1 ? "Company" : "Companies"}
                                     </span>
                                 </div>
-                                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                                    Real-time overview of tenant organizations, active plans, uploaded documents, and admin management.
+                                <p className="text-xs text-foreground-muted mt-0.5">
+                                    Click a row to filter metrics, or open Details to inspect org contacts, plan, and members.
                                 </p>
                             </div>
                         </div>
@@ -383,20 +412,21 @@ function DashboardContent() {
 
                     <div className="overflow-x-auto">
                         <table className="w-full text-left text-xs">
-                            <thead className="bg-slate-500/5 text-slate-500 dark:text-slate-400 uppercase text-[10px] tracking-wider font-semibold border-b border-slate-200/50 dark:border-white/5">
+                            <thead className="bg-surface-2/60 text-foreground-muted uppercase text-[10px] tracking-wider font-semibold border-b border-border">
                                 <tr>
                                     <th className="py-3 px-4">Company / Org</th>
                                     <th className="py-3 px-4">Admin Contact</th>
-                                    <th className="py-3 px-4">Subscription Plan</th>
-                                    <th className="py-3 px-4">Uploaded Docs</th>
+                                    <th className="py-3 px-4">Plan</th>
+                                    <th className="py-3 px-4">Documents</th>
                                     <th className="py-3 px-4">Team Size</th>
                                     <th className="py-3 px-4">Status</th>
+                                    <th className="py-3 px-4 text-right">Action</th>
                                 </tr>
                             </thead>
-                            <tbody className="divide-y divide-slate-200/50 dark:divide-white/5 text-slate-700 dark:text-slate-300 font-medium">
+                            <tbody className="divide-y divide-border text-foreground font-medium">
                                 {adminsData.length === 0 ? (
                                     <tr>
-                                        <td colSpan={6} className="py-8 text-center text-slate-400">
+                                        <td colSpan={7} className="py-8 text-center text-foreground-muted">
                                             No tenant organizations registered yet.
                                         </td>
                                     </tr>
@@ -414,51 +444,53 @@ function DashboardContent() {
                                             <tr
                                                 key={admin._id || admin.userId}
                                                 onClick={() => setSelectedCompany(admin)}
-                                                className={`cursor-pointer transition-all ${
+                                                className={`cursor-pointer transition-colors ${
                                                     isSelected
-                                                        ? "bg-[rgba(56,182,255,0.15)] dark:bg-[rgba(56,182,255,0.2)] font-semibold"
-                                                        : "hover:bg-[rgba(56,182,255,0.06)]"
+                                                        ? "bg-sky-50/80"
+                                                        : "hover:bg-surface-2/60"
                                                 }`}
-                                                title="Click to view company details"
+                                                title="Click to filter dashboard by this company"
                                             >
-                                                <td className="py-3.5 px-4 font-semibold text-slate-900 dark:text-white">
+                                                <td className="py-3.5 px-4 font-semibold text-foreground">
                                                     <div className="flex items-center gap-2.5">
-                                                        <div className="w-8 h-8 rounded-lg bg-[rgba(56,182,255,0.1)] text-(--vb-blue-dark) dark:text-(--vb-blue-bright) flex items-center justify-center shrink-0 border border-[rgba(56,182,255,0.2)]">
+                                                        <div className="w-8 h-8 rounded-lg bg-sky-50 text-sky-700 flex items-center justify-center shrink-0 border border-sky-200/80">
                                                             <Building2 size={15} />
                                                         </div>
-                                                        <div>
-                                                            <p className="truncate text-xs font-bold text-(--vb-blue-dark) dark:text-(--vb-blue-bright) hover:underline">
+                                                        <div className="min-w-0">
+                                                            <p className="truncate text-xs font-semibold text-foreground">
                                                                 {orgName}
                                                             </p>
-                                                            <p className="text-[10px] text-slate-400 font-normal">ID: {admin.organizationId || "N/A"}</p>
+                                                            <p className="text-[10px] text-foreground-muted font-mono font-normal">
+                                                                {admin.organizationId || "N/A"}
+                                                            </p>
                                                         </div>
                                                     </div>
                                                 </td>
                                                 <td className="py-3.5 px-4">
                                                     <div>
-                                                        <p className="font-semibold text-slate-800 dark:text-slate-200">{admin.fullName || "Admin"}</p>
-                                                        <p className="text-[10px] text-slate-400 truncate">{admin.email}</p>
+                                                        <p className="font-semibold text-foreground">{admin.fullName || "Admin"}</p>
+                                                        <p className="text-[10px] text-foreground-muted truncate">{admin.email}</p>
                                                     </div>
                                                 </td>
                                                 <td className="py-3.5 px-4">
-                                                    <span className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-bold uppercase tracking-wider border ${
+                                                    <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-semibold uppercase tracking-wide border ${
                                                         plan.includes("PRO") || plan.includes("ENTERPRISE")
-                                                            ? "bg-purple-500/10 text-purple-600 dark:text-purple-400 border-purple-500/20"
-                                                            : "bg-[rgba(56,182,255,0.1)] text-(--vb-blue-dark) dark:text-(--vb-blue-bright) border-[rgba(56,182,255,0.2)]"
+                                                            ? "bg-violet-50 text-violet-700 border-violet-200"
+                                                            : "bg-sky-50 text-sky-700 border-sky-200"
                                                     }`}>
-                                                        <CreditCard size={12} />
+                                                        <CreditCard size={11} />
                                                         {plan}
                                                     </span>
                                                 </td>
                                                 <td className="py-3.5 px-4">
-                                                    <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-bold bg-blue-500/10 text-(--vb-blue-dark) dark:text-(--vb-blue-bright) border border-[rgba(56,182,255,0.2)]">
-                                                        <FileText size={12} />
+                                                    <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-foreground tabular-nums">
+                                                        <FileText size={12} className="text-sky-600" />
                                                         {docCount} {docCount === 1 ? "doc" : "docs"}
                                                     </span>
                                                 </td>
                                                 <td className="py-3.5 px-4">
-                                                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-semibold text-slate-600 dark:text-slate-300">
-                                                        <Users size={12} className="text-slate-400" />
+                                                    <span className="inline-flex items-center gap-1 text-[11px] font-medium text-foreground-muted tabular-nums">
+                                                        <Users size={12} />
                                                         {memberCount} members
                                                     </span>
                                                 </td>
@@ -466,6 +498,19 @@ function DashboardContent() {
                                                     <Badge variant={status === "active" ? "success" : "error"}>
                                                         {status}
                                                     </Badge>
+                                                </td>
+                                                <td className="py-3.5 px-4 text-right">
+                                                    <button
+                                                        type="button"
+                                                        onClick={(e) => {
+                                                            e.stopPropagation();
+                                                            setSelectedCompany(admin);
+                                                            setShowCompanyModal(true);
+                                                        }}
+                                                        className="inline-flex items-center gap-1 rounded-lg border border-border bg-background px-2.5 py-1 text-[11px] font-medium text-foreground hover:bg-surface-2 transition-colors"
+                                                    >
+                                                        Details
+                                                    </button>
                                                 </td>
                                             </tr>
                                         );
@@ -480,29 +525,33 @@ function DashboardContent() {
             {/* Company Details Modal */}
             <AnimatePresence>
                 {showCompanyModal && selectedCompany && (
-                    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-md">
+                    <div
+                        className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/40 backdrop-blur-sm"
+                        onClick={() => setShowCompanyModal(false)}
+                    >
                         <motion.div
-                            initial={{ opacity: 0, scale: 0.95, y: 10 }}
+                            initial={{ opacity: 0, scale: 0.96, y: 10 }}
                             animate={{ opacity: 1, scale: 1, y: 0 }}
-                            exit={{ opacity: 0, scale: 0.95, y: 10 }}
-                            className="bg-slate-900 border border-[rgba(56,182,255,0.3)] text-slate-100 rounded-2xl shadow-2xl max-w-2xl w-full max-h-[90vh] flex flex-col overflow-hidden relative"
+                            exit={{ opacity: 0, scale: 0.96, y: 10 }}
+                            onClick={(e) => e.stopPropagation()}
+                            className="bg-surface border border-border text-foreground rounded-2xl shadow-2xl max-w-2xl w-full max-h-[90vh] flex flex-col overflow-hidden relative"
                         >
                             {/* Modal Header */}
-                            <div className="p-5 border-b border-white/10 bg-linear-to-r from-[rgba(56,182,255,0.1)] via-[rgba(56,182,255,0.05)] to-transparent flex items-center justify-between">
+                            <div className="p-5 border-b border-border bg-surface-2/40 flex items-center justify-between">
                                 <div className="flex items-center gap-3">
-                                    <div className="w-12 h-12 rounded-xl bg-(--vb-blue) text-(--vb-color-primary-btn-fg) flex items-center justify-center shadow-lg font-bold">
-                                        <Building2 size={24} />
+                                    <div className="w-11 h-11 rounded-xl bg-sky-600/12 text-sky-700 border border-sky-200 flex items-center justify-center">
+                                        <Building2 size={22} />
                                     </div>
                                     <div>
                                         <div className="flex items-center gap-2">
-                                            <h3 className="text-lg font-bold text-white">
+                                            <h3 className="text-base font-bold text-foreground">
                                                 {selectedCompany.organization?.organizationName || "Company Details"}
                                             </h3>
                                             <Badge variant={selectedCompany.status === "active" ? "success" : "error"}>
                                                 {selectedCompany.status || "active"}
                                             </Badge>
                                         </div>
-                                        <p className="text-xs text-slate-400 font-mono">
+                                        <p className="text-xs text-foreground-muted font-mono">
                                             Org ID: {selectedCompany.organizationId || selectedCompany.organization?.organizationId || "N/A"}
                                         </p>
                                     </div>
@@ -510,66 +559,67 @@ function DashboardContent() {
                                 <button
                                     type="button"
                                     onClick={() => setShowCompanyModal(false)}
-                                    className="p-2 rounded-xl text-slate-400 hover:text-white hover:bg-white/10 transition-colors"
+                                    className="p-2 rounded-xl text-foreground-muted hover:text-foreground hover:bg-surface-2 transition-colors"
+                                    aria-label="Close modal"
                                 >
                                     <X size={18} />
                                 </button>
                             </div>
 
                             {/* Modal Body */}
-                            <div className="p-6 space-y-6 overflow-y-auto">
+                            <div className="p-6 space-y-5 overflow-y-auto">
                                 {/* Grid Info Cards */}
                                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                                    <div className="p-3.5 rounded-xl bg-white/5 border border-white/10">
-                                        <p className="text-[10px] uppercase font-bold text-slate-400 flex items-center gap-1.5">
-                                            <CreditCard size={12} className="text-(--vb-blue-bright)" /> Subscription Plan
+                                    <div className="p-3.5 rounded-xl bg-background border border-border">
+                                        <p className="text-[10px] uppercase font-semibold text-foreground-muted flex items-center gap-1.5">
+                                            <CreditCard size={12} className="text-sky-600" /> Subscription Plan
                                         </p>
-                                        <p className="text-sm font-extrabold text-(--vb-blue-bright) mt-1 uppercase">
+                                        <p className="text-sm font-bold text-foreground mt-1 uppercase">
                                             {selectedCompany.organization?.subscriptionPlan || "FREE"}
                                         </p>
                                     </div>
-                                    <div className="p-3.5 rounded-xl bg-white/5 border border-white/10">
-                                        <p className="text-[10px] uppercase font-bold text-slate-400 flex items-center gap-1.5">
-                                            <FileText size={12} className="text-(--vb-blue-bright)" /> Uploaded Documents
+                                    <div className="p-3.5 rounded-xl bg-background border border-border">
+                                        <p className="text-[10px] uppercase font-semibold text-foreground-muted flex items-center gap-1.5">
+                                            <FileText size={12} className="text-sky-600" /> Uploaded Documents
                                         </p>
-                                        <p className="text-sm font-extrabold text-(--vb-blue-bright) mt-1">
+                                        <p className="text-sm font-bold text-foreground mt-1 tabular-nums">
                                             {selectedCompany.documentCount || 0} Files
                                         </p>
                                     </div>
-                                    <div className="p-3.5 rounded-xl bg-white/5 border border-white/10">
-                                        <p className="text-[10px] uppercase font-bold text-slate-400 flex items-center gap-1.5">
-                                            <Users size={12} className="text-purple-400" /> Team Members
+                                    <div className="p-3.5 rounded-xl bg-background border border-border">
+                                        <p className="text-[10px] uppercase font-semibold text-foreground-muted flex items-center gap-1.5">
+                                            <Users size={12} className="text-violet-600" /> Team Members
                                         </p>
-                                        <p className="text-sm font-extrabold text-purple-300 mt-1">
+                                        <p className="text-sm font-bold text-foreground mt-1 tabular-nums">
                                             {selectedCompany.teamMemberCount || 0} Members
                                         </p>
                                     </div>
                                 </div>
 
                                 {/* Admin Details */}
-                                <div className="p-4 rounded-xl bg-slate-800/60 border border-white/5 space-y-3">
-                                    <h4 className="text-xs font-bold uppercase tracking-wider text-(--vb-blue-bright) flex items-center gap-1.5">
-                                        <User size={14} /> Organization Admin Contact
+                                <div className="p-4 rounded-xl bg-background border border-border space-y-3">
+                                    <h4 className="text-xs font-semibold uppercase tracking-wider text-foreground-muted flex items-center gap-1.5">
+                                        <User size={13} className="text-sky-600" /> Organization Admin Contact
                                     </h4>
                                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
                                         <div>
-                                            <span className="text-slate-400 block text-[10px]">Full Name</span>
-                                            <span className="font-semibold text-slate-200">{selectedCompany.fullName || "N/A"}</span>
+                                            <span className="text-foreground-muted block text-[10px]">Full Name</span>
+                                            <span className="font-semibold text-foreground">{selectedCompany.fullName || "N/A"}</span>
                                         </div>
                                         <div>
-                                            <span className="text-slate-400 block text-[10px]">Email Address</span>
-                                            <span className="font-semibold text-slate-200">{selectedCompany.email || "N/A"}</span>
+                                            <span className="text-foreground-muted block text-[10px]">Email Address</span>
+                                            <span className="font-semibold text-foreground">{selectedCompany.email || "N/A"}</span>
                                         </div>
                                         {selectedCompany.contactNumber && (
                                             <div>
-                                                <span className="text-slate-400 block text-[10px]">Contact Phone</span>
-                                                <span className="font-semibold text-slate-200">{selectedCompany.contactNumber}</span>
+                                                <span className="text-foreground-muted block text-[10px]">Contact Phone</span>
+                                                <span className="font-semibold text-foreground">{selectedCompany.contactNumber}</span>
                                             </div>
                                         )}
                                         {selectedCompany.createdAt && (
                                             <div>
-                                                <span className="text-slate-400 block text-[10px]">Registered On</span>
-                                                <span className="font-semibold text-slate-200">
+                                                <span className="text-foreground-muted block text-[10px]">Registered On</span>
+                                                <span className="font-semibold text-foreground">
                                                     {new Date(selectedCompany.createdAt).toLocaleDateString("en-US", {
                                                         year: "numeric",
                                                         month: "short",
@@ -583,25 +633,25 @@ function DashboardContent() {
 
                                 {/* Team Members List */}
                                 <div className="space-y-2">
-                                    <h4 className="text-xs font-bold uppercase tracking-wider text-slate-400 flex items-center gap-1.5">
-                                        <Users size={14} /> Registered Team Members ({selectedCompany.teamMembers?.length || 0})
+                                    <h4 className="text-xs font-semibold uppercase tracking-wider text-foreground-muted flex items-center gap-1.5">
+                                        <Users size={13} /> Registered Team Members ({selectedCompany.teamMembers?.length || 0})
                                     </h4>
                                     {selectedCompany.teamMembers && selectedCompany.teamMembers.length > 0 ? (
-                                        <div className="border border-white/10 rounded-xl overflow-hidden divide-y divide-white/5 bg-slate-800/40 max-h-44 overflow-y-auto">
+                                        <div className="border border-border rounded-xl overflow-hidden divide-y divide-border bg-background max-h-44 overflow-y-auto">
                                             {selectedCompany.teamMembers.map((member: any) => (
                                                 <div key={member._id || member.userId} className="p-2.5 flex items-center justify-between text-xs">
                                                     <div>
-                                                        <p className="font-semibold text-slate-200">{member.fullName || member.username}</p>
-                                                        <p className="text-[10px] text-slate-400">{member.email}</p>
+                                                        <p className="font-semibold text-foreground">{member.fullName || member.username}</p>
+                                                        <p className="text-[10px] text-foreground-muted">{member.email}</p>
                                                     </div>
-                                                    <span className="px-2 py-0.5 rounded text-[10px] font-bold uppercase bg-white/5 text-slate-300">
+                                                    <span className="px-2 py-0.5 rounded-md text-[10px] font-semibold uppercase bg-surface-2 text-foreground-muted">
                                                         {member.role || "team"}
                                                     </span>
                                                 </div>
                                             ))}
                                         </div>
                                     ) : (
-                                        <div className="p-3 text-center text-slate-400 text-xs bg-slate-800/30 rounded-xl border border-white/5">
+                                        <div className="p-3 text-center text-foreground-muted text-xs bg-background rounded-xl border border-border">
                                             No separate team members registered for this company yet.
                                         </div>
                                     )}
@@ -609,7 +659,7 @@ function DashboardContent() {
                             </div>
 
                             {/* Modal Footer Actions */}
-                            <div className="p-4 border-t border-white/10 bg-slate-900/90 flex flex-wrap items-center justify-between gap-3">
+                            <div className="p-4 border-t border-border bg-surface-2/30 flex flex-wrap items-center justify-between gap-3">
                                 <div className="flex items-center gap-2">
                                     <Link
                                         href={`/admin/documents?organizationId=${selectedCompany.organizationId || selectedCompany.organization?.organizationId || ""}`}
@@ -627,7 +677,7 @@ function DashboardContent() {
                                 <button
                                     type="button"
                                     onClick={() => setShowCompanyModal(false)}
-                                    className="px-4 py-2 rounded-xl text-xs font-semibold bg-white/10 hover:bg-white/20 text-slate-300 transition-colors"
+                                    className="px-4 py-2 rounded-xl text-xs font-semibold border border-border bg-background hover:bg-surface-2 text-foreground transition-colors"
                                 >
                                     Close
                                 </button>
@@ -762,6 +812,86 @@ function DashboardContent() {
 
             <DashboardStats stats={data.stats} />
 
+            {/* Live AI Workspaces & Action Mode Pulse */}
+            {(isAdminView || canAccessPage("chat") || canAccessPage("integrations") || canAccessPage("settings")) && (
+                <section className="rounded-2xl border border-border bg-surface p-4 sm:p-5 space-y-4">
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                        <div>
+                            <h2 className="text-sm font-semibold text-foreground">AI Workspaces &amp; Actions</h2>
+                            <p className="text-[11px] text-foreground-muted">
+                                {role === "superAdmin"
+                                    ? "Jump straight into a specialist agent, review approvals, or manage automations"
+                                    : "Jump straight into a specialist agent, review approvals, or connect tools"}
+                            </p>
+                        </div>
+                        <div className="flex flex-wrap items-center gap-2">
+                            {(isAdminView || canAccessPage("chat")) && (
+                                <Link
+                                    href="/approvals"
+                                    className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-medium transition-colors ${
+                                        opsCounts.pendingApprovals > 0
+                                            ? "border-amber-300 bg-amber-50 text-amber-800 hover:bg-amber-100"
+                                            : "border-border bg-background text-foreground-muted hover:text-foreground hover:bg-surface-2"
+                                    }`}
+                                >
+                                    <CheckSquare size={13} />
+                                    Approvals
+                                    <span className="font-semibold tabular-nums">{opsCounts.pendingApprovals}</span>
+                                </Link>
+                            )}
+                            {role !== "superAdmin" && (isAdminView || canAccessPage("integrations")) && (
+                                <Link
+                                    href="/admin/integrations"
+                                    className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-background px-3 py-1.5 text-xs font-medium text-foreground-muted hover:text-foreground hover:bg-surface-2 transition-colors"
+                                >
+                                    <Plug size={13} />
+                                    Tools
+                                    <span className="font-semibold tabular-nums text-foreground">{opsCounts.connectedTools}</span>
+                                </Link>
+                            )}
+                            {(isAdminView || canAccessPage("settings")) && (
+                                <Link
+                                    href="/triggers"
+                                    className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-background px-3 py-1.5 text-xs font-medium text-foreground-muted hover:text-foreground hover:bg-surface-2 transition-colors"
+                                >
+                                    <Zap size={13} />
+                                    Automations
+                                    <span className="font-semibold tabular-nums text-foreground">{opsCounts.activeAutomations}</span>
+                                </Link>
+                            )}
+                        </div>
+                    </div>
+
+                    {(isAdminView || canAccessPage("chat")) && (
+                        <div className="flex flex-wrap gap-2">
+                            {agentOptions
+                                .filter((a) => isAnalyticsAgentId(a.value))
+                                .map((agent) => {
+                                    const meta = AGENT_WORKSPACE_META[agent.value as keyof typeof AGENT_WORKSPACE_META];
+                                    if (!meta) return null;
+                                    const count = data.allDocs.filter((d) => resolveDocAgent(d) === agent.value).length;
+                                    return (
+                                        <Link
+                                            key={agent.value}
+                                            href={agentWorkspacePath(agent.value)}
+                                            className="inline-flex items-center gap-2 rounded-xl border border-border bg-background px-3 py-2 text-xs font-medium text-foreground hover:border-sky-300 hover:bg-sky-50/40 transition-colors"
+                                        >
+                                            <span
+                                                className="h-2 w-2 rounded-full shrink-0"
+                                                style={{ backgroundColor: meta.accent }}
+                                            />
+                                            <span>{meta.shortName}</span>
+                                            <span className="rounded-md bg-surface-2 px-1.5 py-0.5 text-[10px] font-semibold text-foreground-muted tabular-nums">
+                                                {count}
+                                            </span>
+                                        </Link>
+                                    );
+                                })}
+                        </div>
+                    )}
+                </section>
+            )}
+
             <DashboardCharts
                 trendData={data.trendData}
                 departmentData={data.departmentData}
@@ -784,22 +914,22 @@ function DashboardContent() {
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                     {[
                         {
-                            href: "/documents",
+                            href: role === "superAdmin" ? "/admin/documents" : "/documents",
                             icon: FileText,
                             title: "Documents",
-                            desc: "Upload, manage, and search files",
+                            desc: role === "superAdmin" ? "Platform-wide document vault" : "Upload, manage, and search files",
                             gradient: "from-[rgba(56,182,255,0.08)] to-blue-600",
                             shadow: "shadow-(--vb-glow)",
-                            allow: true,
+                            allow: isAdminView || canAccessPage("documents"),
                         },
                         {
-                            href: "/chat",
+                            href: "/agents",
                             icon: MessageSquare,
                             title: "AI Workspaces",
-                            desc: "Insights and chat per Finance, HR, Legal, and more",
+                            desc: "Insights and actions per Finance, HR, Legal, Marketing, and more",
                             gradient: "from-blue-500 to-[rgba(63,116,255,0.06)]",
                             shadow: "shadow-(--vb-glow)",
-                            allow: canAccessPage("chat"),
+                            allow: isAdminView || canAccessPage("chat"),
                         },
                         {
                             href: "/activity",
@@ -808,7 +938,7 @@ function DashboardContent() {
                             desc: "View recent actions and logs",
                             gradient: "from-violet-500 to-purple-500",
                             shadow: "shadow-violet-500/20",
-                            allow: canAccessPage("activity"),
+                            allow: isAdminView || canAccessPage("activity"),
                         },
                     ].filter((item) => item.allow).map((item) => (
                         <motion.div key={item.href} variants={fadeUp}>

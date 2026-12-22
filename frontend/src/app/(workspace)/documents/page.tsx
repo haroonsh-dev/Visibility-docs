@@ -20,7 +20,8 @@ import { shouldShowChatWithDocument, isGeneratedArtifactDoc } from "@/lib/genera
 import { PageHeader, EmptyState } from "@/components/ui";
 import { useTheme } from "@/context/ColorContext";
 import { apiRequest } from "@/lib/apiClient";
-import { AGENT_OPTIONS, agentLabel, resolveDocAgent, DOC_TYPE_LABELS, DOC_TYPE_TO_AGENT, inferDocTypeFromFilename, filterDocTypeFilterOptions } from "@/lib/documentAgents";
+import { AGENT_OPTIONS, agentLabel, resolveDocAgent, DOC_TYPE_LABELS, DOC_TYPE_TO_AGENT, inferDocTypeFromFilename, filterDocTypeFilterOptions, isAnalyticsAgentId } from "@/lib/documentAgents";
+import { AGENT_WORKSPACE_META, agentWorkspacePath } from "@/lib/agentWorkspace";
 import { ACCEPT_ATTR, filterAllowedFiles, getFileTypeLabel } from "@/lib/fileValidation";
 import { usePermissions } from "@/context/PermissionsContext";
 import { getStoredUser } from "@/lib/authSession";
@@ -255,6 +256,7 @@ function DocumentsContent() {
             if (scoreFilter) params.set("scoreFilter", scoreFilter);
             if (scopeFilter) params.set("scope", scopeFilter);
             if (typeFilter) params.set("classification", typeFilter);
+            if (agentFilter) params.set("agent", agentFilter);
             // Integration JSON records stay backend-only — never list them in Documents UI.
             params.set("contentKind", "file");
             const data = await apiRequest(`/docs/documents?${params}`);
@@ -264,7 +266,7 @@ function DocumentsContent() {
         finally {
             if (!isSilent) setLoading(false);
         }
-    }, [page, pageLimit, q, activeSort.sortBy, activeSort.sortOrder, scoreFilter, scopeFilter, typeFilter, viewMode]);
+    }, [page, pageLimit, q, activeSort.sortBy, activeSort.sortOrder, scoreFilter, scopeFilter, typeFilter, agentFilter, viewMode]);
 
     useEffect(() => { load(); }, [load]);
     useEffect(() => { if (!toast) return; const t = setTimeout(() => setToast(null), 4000); return () => clearTimeout(t); }, [toast]);
@@ -911,6 +913,48 @@ function DocumentsContent() {
                                 </div>
                             )}
                         </div>
+                        {/* Quick Agent Filter Pills */}
+                        {agentOptions.filter((a) => isAnalyticsAgentId(a.value)).length > 0 && (
+                            <div className="flex flex-wrap items-center gap-1.5 mt-3">
+                                <button
+                                    type="button"
+                                    onClick={() => { setAgentFilter(""); setPage(1); }}
+                                    className={`rounded-full px-3 py-1 text-[11px] font-medium border transition-colors ${
+                                        !agentFilter
+                                            ? "bg-sky-600/12 border-sky-400/50 text-sky-700"
+                                            : "bg-background border-border text-foreground-muted hover:text-foreground hover:bg-surface-2"
+                                    }`}
+                                >
+                                    All agents
+                                </button>
+                                {agentOptions
+                                    .filter((a) => isAnalyticsAgentId(a.value))
+                                    .map((agent) => {
+                                        const meta = AGENT_WORKSPACE_META[agent.value as keyof typeof AGENT_WORKSPACE_META];
+                                        const active = agentFilter === agent.value;
+                                        return (
+                                            <button
+                                                key={agent.value}
+                                                type="button"
+                                                onClick={() => { setAgentFilter(active ? "" : agent.value); setPage(1); }}
+                                                className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-medium border transition-colors ${
+                                                    active
+                                                        ? "bg-sky-600/12 border-sky-400/50 text-sky-700 font-semibold"
+                                                        : "bg-background border-border text-foreground-muted hover:text-foreground hover:bg-surface-2"
+                                                }`}
+                                            >
+                                                {meta && (
+                                                    <span
+                                                        className="h-1.5 w-1.5 rounded-full shrink-0"
+                                                        style={{ backgroundColor: meta.accent }}
+                                                    />
+                                                )}
+                                                {meta?.shortName || agentLabel(agent.value)}
+                                            </button>
+                                        );
+                                    })}
+                            </div>
+                        )}
                         {(scoreFilter || agentFilter || scopeFilter || typeFilter || sortPreset !== "newest" || q) && (
                             <div className="flex flex-wrap items-center gap-2 mt-3">
                                 {q && <span className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-slate-50 px-2.5 py-1 text-[11px] text-slate-600">&quot;{q}&quot;<button type="button" onClick={() => { setSearchInput(""); setQ(""); setPage(1); }} className="hover:text-rose-500" aria-label="Clear search"><X size={11} /></button></span>}
@@ -946,6 +990,24 @@ function DocumentsContent() {
                                             <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold uppercase border ${statusBadge(displayStatus)}`}>
                                                 {isProcessing && <Loader2 size={10} className="animate-spin" />}{displayStatus}
                                             </span>
+                                            {(() => {
+                                                const ownerAgent = resolveDocAgent(doc);
+                                                const ownerMeta = AGENT_WORKSPACE_META[ownerAgent as keyof typeof AGENT_WORKSPACE_META];
+                                                if (!ownerMeta) return null;
+                                                return (
+                                                    <Link
+                                                        href={agentWorkspacePath(ownerAgent)}
+                                                        title={`Open ${ownerMeta.shortName} Agent workspace`}
+                                                        className="inline-flex items-center gap-1.5 rounded-full border border-border bg-background px-2 py-0.5 text-[10px] font-medium text-foreground-muted hover:text-foreground hover:border-sky-300 transition-colors"
+                                                    >
+                                                        <span
+                                                            className="h-1.5 w-1.5 rounded-full shrink-0"
+                                                            style={{ backgroundColor: ownerMeta.accent }}
+                                                        />
+                                                        {ownerMeta.shortName}
+                                                    </Link>
+                                                );
+                                            })()}
                                             {doc.metadata?.cvScore != null && (
                                                 <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold border ${
                                                     doc.metadata.cvScore >= 70 ? "bg-emerald-50 text-emerald-700 border-emerald-200" :

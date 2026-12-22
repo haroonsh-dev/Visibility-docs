@@ -59,6 +59,8 @@ services:
         value: "300000"
       - key: AI_CHAT_TIMEOUT_MS
         value: "300000"
+      - key: LLM_REQUEST_TIMEOUT_MS
+        value: "30000"
       - key: OPENREMOTE_ENABLED
         value: "false"
       - key: JWT_SECRET
@@ -87,13 +89,13 @@ services:
       - key: MONGO_URI
         sync: false
       - key: FRONTEND_URL
-        sync: false
+        sync: false # Set to your simple frontend origin, e.g. https://visibility-docs-frontend.onrender.com (no trailing slash)
       - key: FRONTEND_PUBLIC_URL
-        sync: false
+        sync: false # Optional fallback; defaults to FRONTEND_URL
       - key: PUBLIC_API_URL
-        sync: false
+        sync: false # Set to https://visibility-docs-api-gateway.onrender.com (no /api, no trailing slash)
       - key: API_PUBLIC_URL
-        sync: false
+        sync: false # Optional fallback; defaults to PUBLIC_API_URL
       - key: EMAIL_HOST
         sync: false
       - key: EMAIL_PORT
@@ -123,4 +125,4 @@ services:
       - key: NEXT_PUBLIC_API_URL
         value: /api
       - key: DOCS_API_PROXY_TARGET
-        sync: false
+        sync: false # Set to https://visibility-docs-api-gateway.onrender.com (no /api, no trailing slash)

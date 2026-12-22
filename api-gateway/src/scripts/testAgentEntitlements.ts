@@ -128,10 +128,11 @@ console.log('── Super admin approve override ──');
 console.log('── Super admin has all agents ──');
 {
     const superAgents = [...PLAN_AGENT_IDS];
-    assert(superAgents.length === 6, 'catalog has 6 agents');
+    assert(superAgents.length === 7, `catalog has 7 agents (got ${superAgents.length})`);
+    assert(superAgents.includes('marketing_agent'), 'catalog includes marketing_agent');
     assert(uploadAllowed('anything_cv.pdf', superAgents as string[]), 'super can upload CV');
     assert(uploadAllowed('invoice.pdf', superAgents as string[]), 'super can upload invoice');
-    console.log('  ✓ superAdmin effective = full PLAN_AGENT_IDS');
+    console.log('  ✓ superAdmin effective = full PLAN_AGENT_IDS (7 agents)');
 }
 
 console.log('── Department subset of org plan ──');

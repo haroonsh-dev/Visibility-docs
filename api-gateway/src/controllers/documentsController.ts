@@ -24,6 +24,7 @@ import {
 } from '../services/contentKindFilter';
 import {
     deleteDocumentFully,
+    docBelongsToAgent,
     ensureUploadDir,
     saveUploadedFile,
     applyDocumentTypeStorage,
@@ -341,6 +342,19 @@ export const getDocumentStats = async (req: Request, res: Response, next: NextFu
                         },
                         { $sort: { _id: 1 } }
                     ],
+                    historicalTrendData: [
+                        {
+                            $group: {
+                                _id: {
+                                    $dateToString: { format: '%Y-%m-%d', date: '$createdAt' }
+                                },
+                                uploads: { $sum: 1 }
+                            }
+                        },
+                        { $sort: { _id: -1 } },
+                        { $limit: 14 },
+                        { $sort: { _id: 1 } }
+                    ],
                     departmentData: [
                         {
                             $group: {
@@ -372,7 +386,10 @@ export const getDocumentStats = async (req: Request, res: Response, next: NextFu
             failed: rawStats.failed || 0
         };
 
-        const trendData = (rawFacet.trendData || []).map((t: any) => {
+        const recentTrend = rawFacet.trendData || [];
+        const trendScope = recentTrend.length > 0 ? '14d' : 'history';
+        const chosenTrend = recentTrend.length > 0 ? recentTrend : rawFacet.historicalTrendData || [];
+        const trendData = chosenTrend.map((t: any) => {
             const dateObj = new Date(t._id);
             const formattedDate = !isNaN(dateObj.getTime())
                 ? dateObj.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })
@@ -400,6 +417,7 @@ export const getDocumentStats = async (req: Request, res: Response, next: NextFu
             data: {
                 stats,
                 trendData,
+                trendScope,
                 departmentData,
                 statusData
             }
@@ -656,18 +674,50 @@ export const listDocuments = async (req: Request, res: Response, next: NextFunct
             filter = { ...baseFilter, documentId: { $in: duplicateIds } };
         }
 
-        const [documentsRaw, total, duplicateSizes] = await Promise.all([
-            Document.find(filter)
-                .sort({ [sortBy]: sortOrder })
-                .skip((page - 1) * limit)
-                .limit(limit)
-                .select('-storagePath -contentHash -storedFilename -openRemoteUserId -errorMessage')
-                .lean(),
-            Document.countDocuments(filter),
-            withDuplicates
-                ? getDuplicateGroupSizes(baseFilter)
-                : Promise.resolve(new Map<string, number>()),
-        ]);
+        const agentQuery = String(req.query.agent || req.query.phase3Agent || '').trim();
+
+        let documentsRaw: any[];
+        let total: number;
+        let duplicateSizes: Map<string, number>;
+
+        if (agentQuery) {
+            const [candidates, dupSizes] = await Promise.all([
+                Document.find(filter)
+                    .sort({ [sortBy]: sortOrder })
+                    .limit(1000)
+                    .select('-storagePath -contentHash -storedFilename -openRemoteUserId -errorMessage')
+                    .lean(),
+                withDuplicates
+                    ? getDuplicateGroupSizes(baseFilter)
+                    : Promise.resolve(new Map<string, number>()),
+            ]);
+            const matched = candidates.filter((d) =>
+                docBelongsToAgent(
+                    {
+                        originalFilename: d.originalFilename,
+                        classification: d.classification,
+                        metadata: d.metadata as { phase3Agent?: string; naturalAgent?: string } | undefined,
+                    },
+                    agentQuery
+                )
+            );
+            total = matched.length;
+            documentsRaw = matched.slice((page - 1) * limit, (page - 1) * limit + limit);
+            duplicateSizes = dupSizes;
+        } else {
+            [documentsRaw, total, duplicateSizes] = await Promise.all([
+                Document.find(filter)
+                    .sort({ [sortBy]: sortOrder })
+                    .skip((page - 1) * limit)
+                    .limit(limit)
+                    .select('-storagePath -contentHash -storedFilename -openRemoteUserId -errorMessage')
+                    .lean(),
+                Document.countDocuments(filter),
+                withDuplicates
+                    ? getDuplicateGroupSizes(baseFilter)
+                    : Promise.resolve(new Map<string, number>()),
+            ]);
+        }
 
         // Heal AI status / phase3Agent so chat does not hide finished docs still marked
         // "processing", and so plan-agent filtering uses the clamped agent (not natural type).

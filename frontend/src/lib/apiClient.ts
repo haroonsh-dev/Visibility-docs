@@ -4,15 +4,6 @@ import { API_UNAVAILABLE_MESSAGE, isNetworkFetchError } from "./apiErrors";
 /** Same-origin /api rewrite in dev; override with NEXT_PUBLIC_API_URL if needed. */
 const API_BASE = (process.env.NEXT_PUBLIC_API_URL || "/api").replace(/\/$/, "");
 
-export type GroqLimitPayload = {
-    code: "GROQ_RATE_LIMIT";
-    message: string;
-    retry_after_seconds?: number;
-    until_ts?: number;
-    console_url?: string;
-    billing_url?: string;
-};
-
 export class ApiError extends Error {
     status: number;
     code?: string;
@@ -24,31 +15,6 @@ export class ApiError extends Error {
         this.code = data?.code;
         this.data = data;
     }
-}
-
-type GroqHandler = ((info: GroqLimitPayload) => void) | null;
-let groqLimitHandler: GroqHandler = null;
-
-export function setGroqLimitHandler(fn: GroqHandler) {
-    groqLimitHandler = fn;
-}
-
-function maybeNotifyGroqLimit(status: number, data: any) {
-    const msg = String(data?.message || data?.detail || data?.error || "");
-    const isLimit =
-        data?.code === "GROQ_RATE_LIMIT" ||
-        status === 429 ||
-        /rate.?limit|tokens per day|tpd|GROQ_RATE_LIMIT/i.test(msg);
-    if (!isLimit) return;
-    const payload: GroqLimitPayload = {
-        code: "GROQ_RATE_LIMIT",
-        message: msg || "Groq rate limit reached",
-        retry_after_seconds: Number(data?.retry_after_seconds) || 24 * 3600,
-        until_ts: data?.until_ts ? Number(data.until_ts) : undefined,
-        console_url: data?.console_url || "https://console.groq.com/keys",
-        billing_url: data?.billing_url || "https://console.groq.com/settings/billing",
-    };
-    groqLimitHandler?.(payload);
 }
 
 function buildApiUrl(endpoint: string): string {
@@ -63,18 +29,21 @@ async function networkSafeFetch(
     timeoutMs = 30_000
 ): Promise<Response> {
     try {
-        const signal =
-            options.signal ||
-            (typeof AbortSignal !== "undefined" && "timeout" in AbortSignal
+        const timeoutSignal =
+            typeof AbortSignal !== "undefined" && "timeout" in AbortSignal
                 ? AbortSignal.timeout(timeoutMs)
-                : undefined);
+                : undefined;
+        let signal: AbortSignal | undefined = options.signal || timeoutSignal;
+        if (options.signal && timeoutSignal && typeof AbortSignal !== "undefined" && "any" in AbortSignal) {
+            signal = AbortSignal.any([options.signal, timeoutSignal]);
+        }
         return await fetch(url, signal ? { ...options, signal } : options);
     } catch (error) {
         if (isNetworkFetchError(error)) {
             throw new ApiError(API_UNAVAILABLE_MESSAGE, 0, { code: "NETWORK_ERROR" });
         }
         if (error instanceof DOMException && error.name === "TimeoutError") {
-            throw new ApiError("Request timed out. Check that api-gateway is running.", 0, {
+            throw new ApiError("Request timed out waiting for the agent/server. Try again or pick a faster model.", 0, {
                 code: "TIMEOUT",
             });
         }
@@ -164,7 +133,6 @@ export async function apiRequest<T = any>(
             clearAuthState();
             redirectToLoginIfNeeded();
         }
-        maybeNotifyGroqLimit(res.status, data);
         const gatewayDown = res.status === 502 || res.status === 503 || res.status === 504;
         let detailMsg: string | undefined;
         if (typeof data.detail === "string") detailMsg = data.detail;
@@ -174,9 +142,12 @@ export async function apiRequest<T = any>(
                 .filter(Boolean)
                 .join("; ");
         }
-        const message = gatewayDown
-            ? API_UNAVAILABLE_MESSAGE
-            : data.message || detailMsg || data.error || `Request failed (${res.status})`;
+        const backendMessage = data.message || detailMsg || data.error;
+        const message = backendMessage
+            ? String(backendMessage)
+            : gatewayDown
+              ? API_UNAVAILABLE_MESSAGE
+              : `Request failed (${res.status})`;
         throw new ApiError(message, res.status, data);
     }
     return data as T;
@@ -213,11 +184,13 @@ export async function apiFetchBlob(
             clearAuthState();
             redirectToLoginIfNeeded();
         }
-        maybeNotifyGroqLimit(res.status, data);
         const gatewayDown = res.status === 502 || res.status === 503 || res.status === 504;
-        const message = gatewayDown
-            ? API_UNAVAILABLE_MESSAGE
-            : data.message || `Request failed (${res.status})`;
+        const backendMessage = data.message || data.detail || data.error;
+        const message = backendMessage
+            ? String(backendMessage)
+            : gatewayDown
+              ? API_UNAVAILABLE_MESSAGE
+              : `Request failed (${res.status})`;
         throw new ApiError(message, res.status, data);
     }
     return res.blob();

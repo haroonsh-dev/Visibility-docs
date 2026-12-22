@@ -63,6 +63,113 @@ export function resolveAnthropicBaseUrl(rawBaseUrl?: string | null): string {
     return cleaned.replace(/\/v1$/i, '');
 }
 
+function isThoughtSignatureError(err: any): boolean {
+    if (err?.response?.status !== 400) return false;
+    const msg = String(
+        err?.response?.data?.error?.message ||
+            err?.response?.data?.message ||
+            err?.message ||
+            ''
+    ).toLowerCase();
+    return msg.includes('thought_signature') || msg.includes('thought signature');
+}
+
+function resolveDefaultLlmTimeoutMs(): number {
+    const raw = Number(process.env.LLM_REQUEST_TIMEOUT_MS || '');
+    if (Number.isFinite(raw) && raw >= 10_000) {
+        return Math.min(Math.round(raw), 180_000);
+    }
+    return 30_000;
+}
+
+function isTimeoutError(err: any): boolean {
+    const code = String(err?.code || '').toUpperCase();
+    const msg = String(err?.message || '').toLowerCase();
+    return (
+        code === 'ECONNABORTED' ||
+        code === 'ETIMEDOUT' ||
+        code === 'ERR_CANCELED' ||
+        err?.name === 'AbortError' ||
+        err?.name === 'TimeoutError' ||
+        msg.includes('timeout') ||
+        msg.includes('aborted')
+    );
+}
+
+function isTransientProviderError(err: any): boolean {
+    const status = Number(err?.response?.status || 0);
+    if (status === 429 || (status >= 500 && status <= 599)) return true;
+    const code = String(err?.code || '').toUpperCase();
+    if (['ECONNRESET', 'ETIMEDOUT', 'ECONNABORTED', 'ENOTFOUND', 'EAI_AGAIN'].includes(code)) {
+        return true;
+    }
+    return isTimeoutError(err);
+}
+
+function parseRetryAfterMs(err: any): number | null {
+    const raw = err?.response?.headers?.['retry-after'] ?? err?.response?.headers?.['Retry-After'];
+    if (!raw) return null;
+    const num = Number(raw);
+    if (Number.isFinite(num) && num >= 0) {
+        return Math.min(Math.round(num * 1000), 5_000);
+    }
+    const dateMs = Date.parse(String(raw));
+    if (Number.isFinite(dateMs)) {
+        return Math.min(Math.max(0, dateMs - Date.now()), 5_000);
+    }
+    return null;
+}
+
+function sleep(ms: number): Promise<void> {
+    if (ms <= 0) return Promise.resolve();
+    return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function formatProviderErrorDetail(candidate: ProviderCandidate, err: any, timeoutMs: number, attempts: number): {
+    status?: number;
+    detail: string;
+    reason: string;
+} {
+    const status = err?.response?.status ? Number(err.response.status) : undefined;
+    const rawData = err?.response?.data;
+    const firstItem = Array.isArray(rawData) ? rawData[0] : rawData;
+    const rawMsg =
+        firstItem?.error?.message ||
+        firstItem?.message ||
+        err?.message ||
+        err?.code ||
+        'request failed';
+
+    let detail = String(rawMsg);
+    if (isTimeoutError(err)) {
+        detail = `timed out after ${Math.round(timeoutMs / 1000)}s (${attempts} attempt${attempts === 1 ? '' : 's'}). The upstream model is slow or overloaded — retry, switch to a faster model (e.g. gemini-3.5-flash-lite), or add a backup provider key in Settings → AI Engine Config.`;
+    } else if (status === 503) {
+        detail = `${detail} (${attempts} attempt${attempts === 1 ? '' : 's'}). The upstream model is temporarily overloaded — retry or add a backup provider key.`;
+    } else if (status === 429) {
+        detail = `${detail} (${attempts} attempt${attempts === 1 ? '' : 's'}). Rate limit reached — wait a moment or add a backup provider key.`;
+    }
+
+    const reason = `${status ? `HTTP ${status}: ` : ''}${detail.slice(0, 240)}`;
+    void candidate;
+    return { status, detail, reason };
+}
+
+const GEMINI_SKIP_THOUGHT_SIGNATURE = {
+    google: { thought_signature: 'skip_thought_signature_validator' },
+};
+
+function attachGeminiThoughtSignatureFallback(apiMessages: Array<Record<string, unknown>>) {
+    return apiMessages.map((m) => {
+        if (m.role !== 'assistant' || !Array.isArray(m.tool_calls)) return m;
+        return {
+            ...m,
+            tool_calls: (m.tool_calls as Array<Record<string, unknown>>).map((tc) =>
+                tc.extra_content ? tc : { ...tc, extra_content: GEMINI_SKIP_THOUGHT_SIGNATURE }
+            ),
+        };
+    });
+}
+
 function isTemperatureRejectedError(err: any): boolean {
     if (err?.response?.status !== 400) return false;
     const msg = String(
@@ -361,25 +468,57 @@ async function callOpenAiCompatible(
         body.tool_choice = 'auto';
     }
 
+    const controller = new AbortController();
+    const hardTimer = setTimeout(() => controller.abort(), timeoutMs);
     const requestCfg = {
         headers: {
             Authorization: `Bearer ${candidate.apiKey}`,
             'Content-Type': 'application/json',
         },
         timeout: timeoutMs,
+        signal: controller.signal,
     };
 
     let res;
     try {
-        res = await axios.post(`${baseUrl}/chat/completions`, body, requestCfg);
-    } catch (err: any) {
-        if (body.temperature !== undefined && isTemperatureRejectedError(err)) {
-            const retryBody = { ...body };
-            delete retryBody.temperature;
-            res = await axios.post(`${baseUrl}/chat/completions`, retryBody, requestCfg);
-        } else {
-            throw err;
+        try {
+            res = await axios.post(`${baseUrl}/chat/completions`, body, requestCfg);
+        } catch (err: any) {
+            let currentBody = body;
+            let retried = false;
+            if (currentBody.temperature !== undefined && isTemperatureRejectedError(err)) {
+                currentBody = { ...currentBody };
+                delete currentBody.temperature;
+                retried = true;
+            }
+            if (candidate.provider === 'gemini' && isThoughtSignatureError(err)) {
+                currentBody = {
+                    ...currentBody,
+                    messages: attachGeminiThoughtSignatureFallback(
+                        currentBody.messages as Array<Record<string, unknown>>
+                    ),
+                };
+                retried = true;
+            }
+            if (!retried) throw err;
+            try {
+                res = await axios.post(`${baseUrl}/chat/completions`, currentBody, requestCfg);
+            } catch (retryErr: any) {
+                if (candidate.provider === 'gemini' && isThoughtSignatureError(retryErr)) {
+                    const patchedBody = {
+                        ...currentBody,
+                        messages: attachGeminiThoughtSignatureFallback(
+                            currentBody.messages as Array<Record<string, unknown>>
+                        ),
+                    };
+                    res = await axios.post(`${baseUrl}/chat/completions`, patchedBody, requestCfg);
+                } else {
+                    throw retryErr;
+                }
+            }
         }
+    } finally {
+        clearTimeout(hardTimer);
     }
 
     const msg = res.data?.choices?.[0]?.message || {};
@@ -472,6 +611,8 @@ async function callAnthropic(
         }));
     }
 
+    const controller = new AbortController();
+    const hardTimer = setTimeout(() => controller.abort(), timeoutMs);
     const requestCfg = {
         headers: {
             'x-api-key': candidate.apiKey,
@@ -479,19 +620,24 @@ async function callAnthropic(
             'Content-Type': 'application/json',
         },
         timeout: timeoutMs,
+        signal: controller.signal,
     };
 
     let res;
     try {
-        res = await axios.post(`${baseUrl}/v1/messages`, body, requestCfg);
-    } catch (err: any) {
-        if (body.temperature !== undefined && isTemperatureRejectedError(err)) {
-            const retryBody = { ...body };
-            delete retryBody.temperature;
-            res = await axios.post(`${baseUrl}/v1/messages`, retryBody, requestCfg);
-        } else {
-            throw err;
+        try {
+            res = await axios.post(`${baseUrl}/v1/messages`, body, requestCfg);
+        } catch (err: any) {
+            if (body.temperature !== undefined && isTemperatureRejectedError(err)) {
+                const retryBody = { ...body };
+                delete retryBody.temperature;
+                res = await axios.post(`${baseUrl}/v1/messages`, retryBody, requestCfg);
+            } else {
+                throw err;
+            }
         }
+    } finally {
+        clearTimeout(hardTimer);
     }
 
     const blocks = Array.isArray(res.data?.content) ? res.data.content : [];
@@ -530,6 +676,8 @@ export async function callLlmWithTools(params: {
     preferredProvider?: string | null;
     preferredModel?: string | null;
     timeoutMs?: number;
+    maxRetries?: number;
+    retryBaseDelayMs?: number;
     candidatesOverride?: ProviderCandidate[];
 }): Promise<LlmTurnResult> {
     const candidates =
@@ -549,28 +697,83 @@ export async function callLlmWithTools(params: {
         );
     }
 
-    const timeoutMs = params.timeoutMs ?? 45_000;
+    const prefProv = String(params.preferredProvider || '').trim().toLowerCase() as AIProvider | '';
+    const prefMod = String(params.preferredModel || '').trim();
+    const explicitSelection = Boolean(prefProv);
+
+    if (explicitSelection && !candidates.some((c) => c.provider === prefProv)) {
+        throw Object.assign(
+            new Error(
+                `Selected AI provider "${prefProv}" has no active API key configured. Add a ${prefProv} key in Settings → AI Engine Config or switch to Auto.`
+            ),
+            { statusCode: 400, code: 'PREFERRED_PROVIDER_NOT_CONFIGURED' }
+        );
+    }
+
+    const timeoutMs = params.timeoutMs ?? resolveDefaultLlmTimeoutMs();
+    const maxTransientRetries = params.maxRetries ?? 2;
+    const baseDelayMs = params.retryBaseDelayMs ?? 800;
+    const maxCandidateElapsedMs = Math.max(timeoutMs * 1.85, 55_000);
     const errors: string[] = [];
+    let firstFailure: { provider: AIProvider; model: string; reason: string } | null = null;
 
     for (const candidate of candidates) {
-        try {
-            if (candidate.provider === 'anthropic') {
-                return await callAnthropic(candidate, params.messages, params.tools, timeoutMs);
+        const candidateStarted = Date.now();
+        let lastErr: any = null;
+        let attempts = 0;
+        const maxAttemptsForCandidate = 1 + maxTransientRetries;
+
+        while (attempts < maxAttemptsForCandidate) {
+            attempts++;
+            try {
+                const turn =
+                    candidate.provider === 'anthropic'
+                        ? await callAnthropic(candidate, params.messages, params.tools, timeoutMs)
+                        : await callOpenAiCompatible(candidate, params.messages, params.tools, timeoutMs);
+                if (firstFailure) {
+                    return { ...turn, fallbackFrom: firstFailure };
+                }
+                return turn;
+            } catch (err: any) {
+                lastErr = err;
+                const transient = isTransientProviderError(err);
+                const timedOut = isTimeoutError(err);
+                // If an explicit model fails non-transiently (400/401/403/404), do not retry or hijack.
+                if (!transient) break;
+                const elapsedMs = Date.now() - candidateStarted;
+                // Cap retries after a full timeout to 1 retry (2 attempts total) and honor wall-clock budget.
+                const effectiveMaxAttempts = timedOut ? Math.min(maxAttemptsForCandidate, 2) : maxAttemptsForCandidate;
+                if (attempts >= effectiveMaxAttempts || elapsedMs >= maxCandidateElapsedMs) break;
+
+                const retryAfter = parseRetryAfterMs(err);
+                const backoff = Math.round(baseDelayMs * Math.pow(2, attempts - 1) + Math.random() * Math.max(1, baseDelayMs * 0.35));
+                const waitMs = retryAfter ?? Math.min(backoff, 5_000);
+                logger.warn(
+                    `[agentRuntime] Transient error on ${candidate.provider}/${candidate.model} (attempt ${attempts}/${effectiveMaxAttempts}); retrying in ${waitMs}ms`
+                );
+                await sleep(waitMs);
             }
-            return await callOpenAiCompatible(candidate, params.messages, params.tools, timeoutMs);
-        } catch (err: any) {
-            const status = err?.response?.status;
-            const rawData = err?.response?.data;
-            const firstItem = Array.isArray(rawData) ? rawData[0] : rawData;
-            const detail =
-                firstItem?.error?.message ||
-                firstItem?.message ||
-                err?.message ||
-                err?.code ||
-                'request failed';
-            errors.push(`${candidate.provider}/${candidate.model}${status ? ` (${status})` : ''}: ${detail}`);
-            logger.warn(
-                `[agentRuntime] Provider ${candidate.provider}/${candidate.model} failed (${status || 'err'}): ${detail}`
+        }
+
+        const err = lastErr;
+        const { status, detail, reason } = formatProviderErrorDetail(candidate, err, timeoutMs, attempts);
+        errors.push(`${candidate.provider}/${candidate.model}${status ? ` (${status})` : ''}: ${detail}`);
+        logger.warn(
+            `[agentRuntime] Provider ${candidate.provider}/${candidate.model} failed after ${attempts} attempt(s) (${status || 'err'}): ${detail}`
+        );
+        if (!firstFailure) {
+            firstFailure = {
+                provider: candidate.provider,
+                model: prefProv && candidate.provider === prefProv && prefMod ? prefMod : candidate.model,
+                reason,
+            };
+        }
+
+        // Never silently hijack an explicit user model selection on config/model/4xx errors.
+        if (explicitSelection && candidate.provider === prefProv && !isTransientProviderError(err)) {
+            throw Object.assign(
+                new Error(`Selected model ${candidate.provider}/${candidate.model} failed: ${reason}`),
+                { statusCode: status && status >= 400 && status < 500 ? status : 400, code: 'SELECTED_MODEL_FAILED' }
             );
         }
     }

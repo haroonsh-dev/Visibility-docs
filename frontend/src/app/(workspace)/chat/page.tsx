@@ -1341,6 +1341,7 @@ function ChatContent() {
                 method: "POST",
                 body: JSON.stringify(body),
                 signal: controller.signal,
+                timeoutMs: actionMode ? 180_000 : 90_000,
             });
             setFocusedExcerpt("");
             if (data?.data?.sessionId) {

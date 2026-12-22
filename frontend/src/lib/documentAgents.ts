@@ -295,6 +295,12 @@ export const DOC_TYPE_LABELS: Record<string, string> = {
     ncr_letter: "NCR letter",
     capa_letter: "CAPA letter",
     certificate_of_compliance: "Certificate of compliance",
+    campaign_brief: "Campaign brief",
+    brand_guideline: "Brand guideline",
+    ad_report: "Ad report",
+    press_release: "Press release",
+    content_calendar: "Content calendar",
+    marketing_report: "Marketing report",
     unclassified: "Unclassified",
     other: "Other",
     integration_record: "Integration record",
@@ -324,9 +330,11 @@ export function resolveDocAgent(doc: {
     classification?: string | null;
     metadata?: { phase3Agent?: string; naturalAgent?: string } | null;
 }): string {
-    // 1. Explicit assigned or clamped agent on metadata
-    if (doc.metadata?.phase3Agent) return doc.metadata.phase3Agent;
-    if (doc.phase3_agent) return doc.phase3_agent;
+    // 1. Concrete filename cue wins over misclassified AI output (matches backend resolveCanonicalAgent)
+    const fromName = inferDocTypeFromFilename(doc.originalFilename || "");
+    if (fromName && DOC_TYPE_TO_AGENT[fromName] && DOC_TYPE_TO_AGENT[fromName] !== "other_agent") {
+        return DOC_TYPE_TO_AGENT[fromName];
+    }
 
     // 2. Concrete document classification from AI processing
     const docType = String(doc.document_type || doc.classification || "")
@@ -338,13 +346,11 @@ export function resolveDocAgent(doc: {
         return DOC_TYPE_TO_AGENT[cls];
     }
 
-    // 3. Filename inference for pre-classification / unclassified uploads
-    const fromName = inferDocTypeFromFilename(doc.originalFilename || "");
-    if (fromName && DOC_TYPE_TO_AGENT[fromName] && DOC_TYPE_TO_AGENT[fromName] !== "other_agent") {
-        return DOC_TYPE_TO_AGENT[fromName];
-    }
-
+    // 3. Explicit assigned agent (e.g. uploaded directly inside Marketing / Compliance workspace)
+    if (doc.metadata?.phase3Agent) return doc.metadata.phase3Agent;
+    if (doc.phase3_agent) return doc.phase3_agent;
     if (doc.metadata?.naturalAgent) return doc.metadata.naturalAgent;
+
     if (/\.(xlsx?|csv|tsv|ods)$/i.test(doc.originalFilename || "")) return "finance_agent";
     return "other_agent";
 }
@@ -406,5 +412,11 @@ export function inferDocTypeFromFilename(filename: string): string | null {
     if (name.includes("certificate")) return "certificate";
     if (/(^|[^a-z0-9])sop([^a-z0-9]|$)/.test(name)) return "sop";
     if (name.includes("bank")) return "bank_statement";
+    if (name.includes("campaign") && name.includes("brief")) return "campaign_brief";
+    if (name.includes("brand") && name.includes("guideline")) return "brand_guideline";
+    if (name.includes("press") && name.includes("release")) return "press_release";
+    if (name.includes("content") && name.includes("calendar")) return "content_calendar";
+    if (name.includes("ad") && name.includes("report")) return "ad_report";
+    if (name.includes("marketing") && name.includes("report")) return "marketing_report";
     return null;
 }

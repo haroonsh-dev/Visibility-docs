@@ -207,7 +207,7 @@ export default function DashboardInsights({
                                         transition={{ delay: 0.35 + index * 0.06, duration: 0.55 }}
                                         className={`h-full rounded-full ${
                                             [
-                                                "bg-[rgba(56,182,255,0.1)]",
+                                                "bg-sky-500",
                                                 "bg-blue-500",
                                                 "bg-violet-500",
                                                 "bg-amber-500",
