@@ -37,6 +37,20 @@ app.disable('etag');
 // credentials (browsers reject it and it silently disables auth cookies).
 // Dev fallback covers the documented local ports; production must set FRONTEND_URL.
 const isProd = process.env.NODE_ENV === 'production' || process.env.NODE_ENV === 'prod';
+// Behind Render / Cloudflare reverse proxies, trust the first hop so req.ip and
+// express-rate-limit key by client IP instead of lumping all users onto one bucket.
+const trustProxyEnv = process.env.TRUST_PROXY;
+const trustProxy =
+    trustProxyEnv !== undefined
+        ? trustProxyEnv === 'true'
+            ? 1
+            : trustProxyEnv === 'false'
+              ? false
+              : Number(trustProxyEnv) || false
+        : isProd
+          ? 1
+          : false;
+app.set('trust proxy', trustProxy);
 const configuredOrigins = (process.env.FRONTEND_URL || '')
     .split(',')
     .map((url) => url.trim())

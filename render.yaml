@@ -89,7 +89,7 @@ services:
       - key: MONGO_URI
         sync: false
       - key: FRONTEND_URL
-        sync: false # Set to your simple frontend origin, e.g. https://visibility-docs-frontend.onrender.com (no trailing slash)
+        sync: false # Set to https://visibility-docs.onrender.com (no trailing slash)
       - key: FRONTEND_PUBLIC_URL
         sync: false # Optional fallback; defaults to FRONTEND_URL
       - key: PUBLIC_API_URL
@@ -112,7 +112,7 @@ services:
         sync: false
 
   - type: web
-    name: visibility-docs-frontend
+    name: visibility-docs
     runtime: docker
     region: oregon
     plan: free

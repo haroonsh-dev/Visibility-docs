@@ -1,5 +1,7 @@
 export const API_UNAVAILABLE_MESSAGE =
-    "Cannot reach the API. Start the api-gateway on port 5100 (see api-gateway/.env).";
+    process.env.NODE_ENV === "production"
+        ? "Cannot reach the server right now. It may be waking up — please try again in a moment."
+        : "Cannot reach the API. Start the api-gateway on port 5100 (see api-gateway/.env).";
 
 /** Next dev proxy or gateway closed a long-running request before the AI finished. */
 export const CHAT_PROXY_TIMEOUT_MESSAGE =

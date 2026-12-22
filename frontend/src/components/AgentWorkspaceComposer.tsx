@@ -19,6 +19,7 @@ type Props = {
     agentMode: boolean;
     onToggleAgentMode: () => void;
     providers: AgentProviderOption[];
+    providersLoaded?: boolean;
     selectedProvider: string;
     onSelectedProviderChange: (val: string) => void;
     className?: string;
@@ -36,6 +37,7 @@ export default function AgentWorkspaceComposer({
     agentMode,
     onToggleAgentMode,
     providers,
+    providersLoaded = true,
     selectedProvider,
     onSelectedProviderChange,
     className,
@@ -137,7 +139,7 @@ export default function AgentWorkspaceComposer({
                                 disabled={comboboxItems.length === 0}
                                 settingsHref="/admin/settings"
                                 placement="up"
-                                placeholder="No model configured"
+                                placeholder={providersLoaded ? "No model configured" : "Loading model…"}
                                 items={comboboxItems}
                             />
                         </div>

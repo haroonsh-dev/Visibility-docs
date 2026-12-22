@@ -205,70 +205,73 @@ export const login = async (req: Request, res: Response, next: NextFunction) => 
         }
 
         const lookupIsEmail = identifierLower.includes('@');
-        const user = await User.findOne({
-            ...(lookupIsEmail ? { email: identifierLower } : { username: identifierLower }),
-            status: { $ne: 'blocked' },
-        });
+        const user = await User.findOne(
+            lookupIsEmail ? { email: identifierLower } : { username: identifierLower }
+        );
 
         if (!user) {
-            // OpenRemote fallback — create local mirror for service accounts (same as live)
-            try {
-                const orAuth = await openRemoteService.authenticateUser(identifierLower, password);
-                const userId = generateUserId();
-                const passwordHash = await bcrypt.hash(password, 12);
-                const mirrored = await User.create({
-                    userId,
-                    username: identifierLower.includes('@')
-                        ? identifierLower.split('@')[0]
-                        : identifierLower,
-                    fullName: identifierLower,
-                    email: identifierLower.includes('@')
-                        ? identifierLower
-                        : `${identifierLower}@openremote.local`,
-                    passwordHash,
-                    role: 'service_account',
-                    accountType: 'personal',
-                    openRemoteRealm: orAuth.realm,
-                    openRemoteSynced: true,
-                    openRemoteSyncedAt: new Date(),
-                    status: 'active',
-                });
+            // OpenRemote fallback — only when OpenRemote is enabled, otherwise
+            // avoid 24 doomed HTTP calls to localhost:8080 on every unknown email.
+            if (process.env.OPENREMOTE_ENABLED !== 'false') {
+                try {
+                    const orAuth = await openRemoteService.authenticateUser(identifierLower, password);
+                    const userId = generateUserId();
+                    const passwordHash = await bcrypt.hash(password, 12);
+                    const mirrored = await User.create({
+                        userId,
+                        username: identifierLower.includes('@')
+                            ? identifierLower.split('@')[0]
+                            : identifierLower,
+                        fullName: identifierLower,
+                        email: identifierLower.includes('@')
+                            ? identifierLower
+                            : `${identifierLower}@openremote.local`,
+                        passwordHash,
+                        role: 'service_account',
+                        accountType: 'personal',
+                        openRemoteRealm: orAuth.realm,
+                        openRemoteSynced: true,
+                        openRemoteSyncedAt: new Date(),
+                        status: 'active',
+                    });
 
-                const tokenPayload = {
-                    userId: mirrored.userId,
-                    username: mirrored.username,
-                    role: mirrored.role,
-                    organizationId: null,
-                    realm: orAuth.realm,
-                    openRemoteUserId: mirrored.openRemoteUserId || null,
-                };
+                    const tokenPayload = {
+                        userId: mirrored.userId,
+                        username: mirrored.username,
+                        role: mirrored.role,
+                        organizationId: null,
+                        realm: orAuth.realm,
+                        openRemoteUserId: mirrored.openRemoteUserId || null,
+                    };
 
-                return res.status(200).json({
-                    success: true,
-                    message: 'Login successful (OpenRemote)',
-                    data: {
-                        user: {
-                            userId: mirrored.userId,
-                            username: mirrored.username,
-                            email: mirrored.email,
-                            fullName: mirrored.fullName,
-                            role: 'service_account',
-                            accountType: 'personal',
-                            organizationId: null,
-                            openRemoteRealm: orAuth.realm,
-                            realm: orAuth.realm,
+                    return res.status(200).json({
+                        success: true,
+                        message: 'Login successful (OpenRemote)',
+                        data: {
+                            user: {
+                                userId: mirrored.userId,
+                                username: mirrored.username,
+                                email: mirrored.email,
+                                fullName: mirrored.fullName,
+                                role: 'service_account',
+                                accountType: 'personal',
+                                organizationId: null,
+                                openRemoteRealm: orAuth.realm,
+                                realm: orAuth.realm,
+                            },
+                            accessToken: generateToken(tokenPayload),
+                            refreshToken: generateRefreshToken(tokenPayload),
+                            openRemoteToken: orAuth.token,
                         },
-                        accessToken: generateToken(tokenPayload),
-                        refreshToken: generateRefreshToken(tokenPayload),
-                        openRemoteToken: orAuth.token,
-                    },
-                });
-            } catch {
-                return res.status(401).json({
-                    success: false,
-                    message: 'Invalid username/email or password',
-                });
+                    });
+                } catch {
+                    // fall through to 401 below
+                }
             }
+            return res.status(401).json({
+                success: false,
+                message: 'Invalid username/email or password',
+            });
         }
 
         const match = await bcrypt.compare(password, user.passwordHash);
@@ -290,8 +293,22 @@ export const login = async (req: Request, res: Response, next: NextFunction) => 
             });
         }
 
-        user.lastLogin = new Date();
-        await user.save();
+        if (user.status === 'blocked') {
+            return res.status(403).json({
+                success: false,
+                message: 'Your account has been blocked. Contact an administrator.',
+            });
+        }
+        if (user.status !== 'active') {
+            return res.status(403).json({
+                success: false,
+                message: 'Your account is not active yet. Contact an administrator.',
+            });
+        }
+
+        void User.updateOne({ userId: user.userId }, { $set: { lastLogin: new Date() } }).catch((err) => {
+            logger.warn(`Failed to update lastLogin for ${user.userId}: ${err?.message || err}`);
+        });
 
         let openRemoteToken: string | undefined;
         if (user.openRemoteSecret && user.openRemoteRealm && process.env.OPENREMOTE_ENABLED !== 'false') {

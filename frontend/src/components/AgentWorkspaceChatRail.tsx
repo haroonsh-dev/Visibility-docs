@@ -349,7 +349,7 @@ export default forwardRef<AgentWorkspaceChatRailHandle, Props>(function AgentWor
                         >
                             {m.role === "assistant" ? (
                                 <>
-                                    <WorkspaceChatMarkdown content={m.content} />
+                                    <WorkspaceChatMarkdown content={m.content} compact />
                                     {m.model && (
                                         <p
                                             className="mt-1.5 text-[9px] text-foreground-muted font-mono"

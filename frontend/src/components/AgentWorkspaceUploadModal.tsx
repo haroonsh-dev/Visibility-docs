@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useCallback, useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { AlertCircle, CheckCircle2, FileText, Loader2, Upload, X } from "lucide-react";
 import { apiRequest } from "@/lib/apiClient";
 import type { AnalyticsAgentId } from "@/lib/documentAgents";
@@ -135,14 +136,19 @@ export default function AgentWorkspaceUploadModal({
 
     useEffect(() => {
         if (!open) return;
+        const prevOverflow = document.body.style.overflow;
+        document.body.style.overflow = "hidden";
         const onKey = (e: KeyboardEvent) => {
             if (e.key === "Escape" && !uploading) onClose();
         };
         document.addEventListener("keydown", onKey);
-        return () => document.removeEventListener("keydown", onKey);
+        return () => {
+            document.body.style.overflow = prevOverflow;
+            document.removeEventListener("keydown", onKey);
+        };
     }, [open, uploading, onClose]);
 
-    if (!open) return null;
+    if (!open || typeof document === "undefined") return null;
 
     const handleClose = () => {
         if (uploading) return;
@@ -150,21 +156,21 @@ export default function AgentWorkspaceUploadModal({
         onClose();
     };
 
-    return (
+    return createPortal(
         <div
-            className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-xs p-4"
+            className="fixed inset-0 z-[200] flex items-center justify-center bg-slate-900/45 backdrop-blur-[4px] p-4"
             onClick={handleClose}
             role="dialog"
             aria-modal="true"
             aria-label={`Upload files to ${agentName}`}
         >
             <div
-                className="w-full max-w-lg rounded-2xl border border-border bg-surface shadow-2xl overflow-hidden"
+                className="w-full max-w-lg rounded-2xl border border-border bg-surface shadow-[0_24px_70px_-16px_rgba(15,23,42,0.32)] overflow-hidden animate-scale-in"
                 onClick={(e) => e.stopPropagation()}
             >
-                <div className="flex items-center justify-between px-5 py-4 border-b border-border">
+                <div className="flex items-center justify-between px-5 py-4 border-b border-border/80">
                     <div>
-                        <h2 className="text-sm font-semibold text-foreground">Upload to {agentName}</h2>
+                        <h2 className="text-[15px] font-semibold text-foreground tracking-tight">Upload to {agentName}</h2>
                         <p className="text-xs text-foreground-muted mt-0.5">
                             Files are tagged for {agentName} and indexed automatically.
                         </p>
@@ -174,7 +180,7 @@ export default function AgentWorkspaceUploadModal({
                         onClick={handleClose}
                         disabled={uploading}
                         aria-label="Close upload dialog"
-                        className="rounded-lg p-1.5 text-foreground-muted hover:text-foreground hover:bg-surface-2 disabled:opacity-40"
+                        className="rounded-lg p-1.5 text-foreground-muted hover:text-foreground hover:bg-surface-2 disabled:opacity-40 transition-colors cursor-pointer"
                     >
                         <X size={16} />
                     </button>
@@ -195,10 +201,10 @@ export default function AgentWorkspaceUploadModal({
                         }}
                         onClick={() => inputRef.current?.click()}
                         className={cn(
-                            "rounded-xl border border-dashed px-6 py-10 text-center cursor-pointer transition-colors",
+                            "rounded-xl border border-dashed px-6 py-11 text-center cursor-pointer transition-all",
                             dragging
-                                ? "border-sky-500 bg-sky-50/70 dark:bg-sky-500/10"
-                                : "border-border-strong bg-background/60 hover:bg-surface-2/60"
+                                ? "border-sky-500 bg-sky-50/80 ring-2 ring-sky-200 dark:bg-sky-500/10"
+                                : "border-border-strong/90 bg-background/55 hover:border-sky-300 hover:bg-sky-50/25"
                         )}
                     >
                         <input
@@ -214,13 +220,13 @@ export default function AgentWorkspaceUploadModal({
                             }}
                         />
                         <div
-                            className="h-10 w-10 rounded-xl mx-auto flex items-center justify-center mb-3"
-                            style={{ backgroundColor: `${accent}18`, color: accent }}
+                            className="h-11 w-11 rounded-2xl mx-auto flex items-center justify-center mb-3 shadow-xs"
+                            style={{ backgroundColor: `${accent}16`, color: accent, border: `1px solid ${accent}28` }}
                         >
-                            <Upload size={18} />
+                            <Upload size={19} />
                         </div>
-                        <p className="text-sm font-medium text-foreground">Drop files here or click to browse</p>
-                        <p className="text-[11px] text-foreground-muted mt-1">
+                        <p className="text-[14px] font-semibold text-foreground">Drop files here or click to browse</p>
+                        <p className="text-[11.5px] text-foreground-muted mt-1">
                             PDF, DOCX, XLSX, CSV, TXT, PNG, JPG
                         </p>
                     </div>
@@ -270,17 +276,18 @@ export default function AgentWorkspaceUploadModal({
                     )}
                 </div>
 
-                <div className="flex items-center justify-end gap-2 px-5 py-3 border-t border-border bg-background/50">
+                <div className="flex items-center justify-end gap-2 px-5 py-3.5 border-t border-border/80 bg-surface-2/35">
                     <button
                         type="button"
                         onClick={handleClose}
                         disabled={uploading}
-                        className="rounded-lg border border-border bg-surface px-3.5 py-1.5 text-xs font-medium text-foreground hover:bg-surface-2 disabled:opacity-50"
+                        className="rounded-lg border border-border bg-surface px-4 py-1.5 text-xs font-medium text-foreground hover:bg-surface-2 disabled:opacity-50 transition-colors cursor-pointer"
                     >
                         {items.length > 0 && !uploading ? "Done" : "Close"}
                     </button>
                 </div>
             </div>
-        </div>
+        </div>,
+        document.body
     );
 }

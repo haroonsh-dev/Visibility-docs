@@ -127,6 +127,53 @@ function extractArtifactTitle(content: string, fallback: string): string {
     return fallback;
 }
 
+function classifyErrorMessage(content: string): {
+    isError: boolean;
+    title: string;
+    summary: string;
+    showSettingsLink: boolean;
+} {
+    const raw = String(content || "");
+    const lower = raw.toLowerCase();
+    const isProviderErr =
+        raw.startsWith("All configured AI providers failed:") ||
+        raw.startsWith("Selected model ") ||
+        raw.startsWith("Selected AI provider ");
+    if (!isProviderErr && !lower.includes("request timed out waiting for the agent")) {
+        return { isError: false, title: "", summary: raw, showSettingsLink: false };
+    }
+    if (lower.includes("(429)") || lower.includes("quota exceeded") || lower.includes("rate limit")) {
+        return {
+            isError: true,
+            title: "Provider quota / rate limit reached",
+            summary: "The configured model temporarily ran out of free-tier quota or hit a rate limit. Retry shortly, switch models, or add a backup key.",
+            showSettingsLink: true,
+        };
+    }
+    if (lower.includes("(503)") || lower.includes("high demand") || lower.includes("overloaded")) {
+        return {
+            isError: true,
+            title: "Upstream model overloaded (503)",
+            summary: "The AI provider is temporarily experiencing high demand. Try again, switch to a faster model, or add a backup key.",
+            showSettingsLink: true,
+        };
+    }
+    if (lower.includes("timed out") || lower.includes("timeout")) {
+        return {
+            isError: true,
+            title: "Request timed out",
+            summary: "The AI model took too long to respond. Try again, switch to a faster model, or add a backup provider key.",
+            showSettingsLink: true,
+        };
+    }
+    return {
+        isError: true,
+        title: "AI provider request failed",
+        summary: "The request could not be completed by the configured model. Check your API key or try again.",
+        showSettingsLink: true,
+    };
+}
+
 function toWorkspaceArtifact(raw: AgentThreadMessage["artifact"]): WorkspaceArtifact | null {
     if (!raw) return null;
     return {
@@ -192,6 +239,7 @@ export default function AgentWorkspaceShell({
     const [sending, setSending] = useState(false);
     const [agentMode, setAgentMode] = useState(true); // Action Mode ON by default
     const [providers, setProviders] = useState<AgentProviderOption[]>([]);
+    const [providersLoaded, setProvidersLoaded] = useState(false);
     const [selectedProvider, setSelectedProvider] = useState<string>("");
     const scrollRef = useRef<HTMLDivElement>(null);
     const abortRef = useRef<AbortController | null>(null);
@@ -339,6 +387,9 @@ export default function AgentWorkspaceShell({
                     setProviders([]);
                     setSelectedProvider("");
                 }
+            })
+            .finally(() => {
+                if (!cancelled) setProvidersLoaded(true);
             });
         return () => {
             cancelled = true;
@@ -954,10 +1005,58 @@ export default function AgentWorkspaceShell({
                                                         <AgentStepTrace steps={steps} runId={m.runId} defaultOpen />
                                                     )}
 
-                                                    {/* Clean borderless assistant prose */}
-                                                    <div className="text-[14px] leading-relaxed text-foreground">
-                                                        <WorkspaceChatMarkdown content={m.content} />
-                                                    </div>
+                                                    {/* Clean borderless assistant prose OR compact inline error card */}
+                                                    {(() => {
+                                                        const errInfo = m.id.startsWith("e_")
+                                                            ? (() => {
+                                                                  const c = classifyErrorMessage(m.content);
+                                                                  return c.isError
+                                                                      ? c
+                                                                      : {
+                                                                            isError: true,
+                                                                            title: "Something went wrong",
+                                                                            summary: m.content,
+                                                                            showSettingsLink: false,
+                                                                        };
+                                                              })()
+                                                            : classifyErrorMessage(m.content);
+                                                        if (errInfo.isError) {
+                                                            return (
+                                                                <div className="rounded-xl border border-amber-200 bg-amber-50/75 px-4 py-3 text-[13px] text-amber-950 space-y-1.5 max-w-[68ch]">
+                                                                    <div className="flex items-start justify-between gap-3">
+                                                                        <p className="font-semibold text-amber-900">{errInfo.title}</p>
+                                                                        {errInfo.showSettingsLink && (
+                                                                            <button
+                                                                                type="button"
+                                                                                onClick={() => router.push("/admin/settings")}
+                                                                                className="shrink-0 text-[11.5px] font-medium text-sky-700 hover:text-sky-800 hover:underline cursor-pointer"
+                                                                            >
+                                                                                AI Engine Config →
+                                                                            </button>
+                                                                        )}
+                                                                    </div>
+                                                                    <p className="text-[12.5px] leading-relaxed text-amber-900/90">
+                                                                        {errInfo.summary}
+                                                                    </p>
+                                                                    {m.content !== errInfo.summary && (
+                                                                        <details className="pt-1">
+                                                                            <summary className="text-[11px] font-medium text-amber-800/80 cursor-pointer hover:text-amber-950">
+                                                                                Technical details
+                                                                            </summary>
+                                                                            <pre className="mt-1.5 whitespace-pre-wrap break-words rounded-lg border border-amber-200/80 bg-white/70 p-2 text-[10.5px] font-mono text-amber-900/90">
+                                                                                {m.content}
+                                                                            </pre>
+                                                                        </details>
+                                                                    )}
+                                                                </div>
+                                                            );
+                                                        }
+                                                        return (
+                                                            <div className="text-[14px] leading-relaxed text-foreground">
+                                                                <WorkspaceChatMarkdown content={m.content} />
+                                                            </div>
+                                                        );
+                                                    })()}
 
                                                     {/* Clickable Artifact chip card (Option C) */}
                                                     {m.artifact && (
@@ -1074,6 +1173,7 @@ export default function AgentWorkspaceShell({
                                         agentMode={agentMode}
                                         onToggleAgentMode={() => setAgentMode((v) => !v)}
                                         providers={providers}
+                                        providersLoaded={providersLoaded}
                                         selectedProvider={selectedProvider}
                                         onSelectedProviderChange={setSelectedProvider}
                                     />
