@@ -2,31 +2,54 @@
 
 import React, { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
-import { ArrowRight, ArrowUp, Search } from "lucide-react";
+import { ArrowRight, Search } from "lucide-react";
 import { useAgentFleet } from "@/hooks/useAgentFleet";
-import { useAgentIntegrations } from "@/hooks/useAgentIntegrations";
 import { usePlanAgents } from "@/hooks/usePlanAgents";
-import { AGENT_WORKSPACE_META, agentWorkspacePath } from "@/lib/agentWorkspace";
-import { buildAgentToolSlots } from "@/lib/agentWorkspaceTools";
-import { fetchApprovals, type PendingApprovalItem } from "@/lib/agentRuns";
+import {
+    AGENT_POWER_ACTIONS,
+    AGENT_WORKSPACE_META,
+    agentChatPath,
+    agentWorkspacePath,
+} from "@/lib/agentWorkspace";
 import { isAnalyticsAgentId, type AnalyticsAgentId } from "@/lib/documentAgents";
+import { cn } from "@/lib/utils";
+
+function FleetHealthRing({ score, accent }: { score: number; accent: string }) {
+    const r = 22;
+    const c = 2 * Math.PI * r;
+    const offset = c - (score / 100) * c;
+    return (
+        <div className="relative h-12 w-12 shrink-0">
+            <svg className="h-12 w-12 -rotate-90" viewBox="0 0 52 52">
+                <circle cx="26" cy="26" r={r} fill="none" stroke="var(--border)" strokeWidth="4" />
+                <circle
+                    cx="26"
+                    cy="26"
+                    r={r}
+                    fill="none"
+                    stroke={accent}
+                    strokeWidth="4"
+                    strokeLinecap="round"
+                    strokeDasharray={c}
+                    strokeDashoffset={offset}
+                />
+            </svg>
+            <span className="absolute inset-0 flex items-center justify-center text-[10px] font-bold tabular-nums">
+                {score}%
+            </span>
+        </div>
+    );
+}
 
 export default function AgentsFleetPage() {
-    const router = useRouter();
     const { agents, loading, error, load } = useAgentFleet();
-    const { allConnections } = useAgentIntegrations(null, true);
     const { agentOptions } = usePlanAgents();
     const [query, setQuery] = useState("");
-    const [quickAgent, setQuickAgent] = useState<string>("marketing_agent");
-    const [quickTask, setQuickTask] = useState("");
-    const [pendingApprovals, setPendingApprovals] = useState<PendingApprovalItem[]>([]);
 
     useEffect(() => {
         void load();
-        void fetchApprovals("pending")
-            .then(setPendingApprovals)
-            .catch(() => setPendingApprovals([]));
+        const id = setInterval(() => void load(), 60_000);
+        return () => clearInterval(id);
     }, [load]);
 
     const allowedAgents = useMemo(
@@ -34,19 +57,7 @@ export default function AgentsFleetPage() {
         [agentOptions]
     );
 
-    const selectedQuickAgent = allowedAgents.some((a) => a.value === quickAgent)
-        ? quickAgent
-        : allowedAgents[0]?.value || "";
-
     const fleetMap = useMemo(() => new Map(agents.map((a) => [a.agentId, a])), [agents]);
-
-    const pendingByAgent = useMemo(() => {
-        const map = new Map<string, number>();
-        for (const apr of pendingApprovals) {
-            map.set(apr.agentId, (map.get(apr.agentId) || 0) + 1);
-        }
-        return map;
-    }, [pendingApprovals]);
 
     const visibleAgents = useMemo(() => {
         const q = query.trim().toLowerCase();
@@ -64,16 +75,9 @@ export default function AgentsFleetPage() {
             });
     }, [allowedAgents, query]);
 
-    const handleQuickLaunch = (e: React.FormEvent) => {
-        e.preventDefault();
-        const trimmed = quickTask.trim();
-        if (!trimmed || !selectedQuickAgent) return;
-        router.push(`${agentWorkspacePath(selectedQuickAgent)}?tab=agent&q=${encodeURIComponent(trimmed)}`);
-    };
-
     return (
         <div className="min-h-full bg-background">
-            <div className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 py-8 sm:py-10 space-y-8">
+            <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-8 sm:py-10 space-y-8">
                 {/* Clean minimal header */}
                 <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
                     <div>
@@ -96,44 +100,6 @@ export default function AgentsFleetPage() {
                     </div>
                 </div>
 
-                {/* Quick-launch task bar */}
-                {allowedAgents.length > 0 && (
-                    <form
-                        onSubmit={handleQuickLaunch}
-                        className="rounded-2xl border border-border bg-surface shadow-[0_4px_20px_rgba(15,23,42,0.04)] p-2 flex flex-col sm:flex-row items-stretch sm:items-center gap-2"
-                    >
-                        <select
-                            aria-label="Target agent"
-                            value={selectedQuickAgent}
-                            onChange={(e) => setQuickAgent(e.target.value)}
-                            className="rounded-xl border border-border bg-background px-3 py-2 text-[13px] font-medium text-foreground focus:outline-none focus:border-sky-400 sm:w-40 shrink-0"
-                        >
-                            {allowedAgents.map((opt) => {
-                                const m = AGENT_WORKSPACE_META[opt.value as AnalyticsAgentId];
-                                return (
-                                    <option key={opt.value} value={opt.value}>
-                                        {m?.shortName || opt.label}
-                                    </option>
-                                );
-                            })}
-                        </select>
-                        <input
-                            type="text"
-                            value={quickTask}
-                            onChange={(e) => setQuickTask(e.target.value)}
-                            placeholder="Start a task with any agent… (e.g. Review open HubSpot deals)"
-                            className="flex-1 min-w-0 bg-transparent px-3 py-2 text-[13.5px] text-foreground placeholder:text-foreground-muted focus:outline-none"
-                        />
-                        <button
-                            type="submit"
-                            disabled={!quickTask.trim()}
-                            className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-sky-600 px-4 py-2 text-[12.5px] font-semibold text-white hover:bg-sky-700 disabled:opacity-40 disabled:cursor-not-allowed transition-colors shrink-0"
-                        >
-                            Run <ArrowUp size={13} strokeWidth={2.5} />
-                        </button>
-                    </form>
-                )}
-
                 {error && (
                     <p className="text-xs text-rose-600 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3">
                         {error}
@@ -141,7 +107,7 @@ export default function AgentsFleetPage() {
                 )}
 
                 {loading && visibleAgents.length === 0 ? (
-                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-4">
                         {[1, 2, 3, 4, 5, 6].map((i) => (
                             <div key={i} className="h-44 rounded-2xl border border-border bg-surface animate-pulse" />
                         ))}
@@ -151,86 +117,87 @@ export default function AgentsFleetPage() {
                         No workspaces match your filter.
                     </p>
                 ) : (
-                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-4">
                         {visibleAgents.map((agentId) => {
                             const meta = AGENT_WORKSPACE_META[agentId];
                             const Icon = meta.icon;
-                            const stats = fleetMap.get(agentId);
-                            const docCount = stats?.documentCount ?? 0;
-                            const { slots, connectedCount } = buildAgentToolSlots(agentId, allConnections);
-                            const pending = pendingByAgent.get(agentId) || 0;
-                            const topTools = slots.slice(0, 3);
+                            const row = fleetMap.get(agentId);
+                            const documentCount = row?.documentCount ?? 0;
+                            const readyCount = row?.readyCount ?? 0;
+                            const healthScore = row?.healthScore ?? 0;
+                            const healthLabel = row?.healthLabel ?? "Empty";
+                            const power = AGENT_POWER_ACTIONS[agentId]?.[0];
 
                             return (
-                                <Link
+                                <div
                                     key={agentId}
-                                    href={agentWorkspacePath(agentId)}
-                                    className="group flex flex-col justify-between rounded-2xl border border-border bg-surface p-5 hover:border-sky-300 hover:shadow-[0_6px_24px_rgba(15,23,42,0.06)] transition-all"
+                                    className="group relative rounded-2xl border border-border bg-surface/50 overflow-hidden hover:shadow-xl transition-all duration-300"
                                 >
-                                    <div className="space-y-3">
-                                        <div className="flex items-start justify-between gap-3">
+                                    <div
+                                        className="absolute inset-0 opacity-0 group-hover:opacity-100 transition-opacity duration-300 pointer-events-none"
+                                        style={{
+                                            background: `linear-gradient(145deg, ${meta.accentMuted} 0%, transparent 55%)`,
+                                        }}
+                                    />
+                                    <Link href={agentWorkspacePath(agentId)} className="block p-5 relative">
+                                        <div className="flex items-start gap-4">
                                             <div
-                                                className="h-10 w-10 rounded-xl flex items-center justify-center shrink-0"
-                                                style={{ backgroundColor: meta.accentMuted, color: meta.accent }}
+                                                className="h-14 w-14 rounded-2xl flex items-center justify-center shrink-0"
+                                                style={{ backgroundColor: meta.accentMuted }}
                                             >
-                                                <Icon size={19} />
+                                                <Icon size={26} style={{ color: meta.accent }} />
                                             </div>
-                                            {pending > 0 && (
-                                                <span className="rounded-full bg-amber-100 text-amber-800 px-2 py-0.5 text-[10.5px] font-semibold tabular-nums">
-                                                    {pending} approval{pending === 1 ? "" : "s"}
-                                                </span>
-                                            )}
+                                            <div className="flex-1 min-w-0">
+                                                <h2 className="text-lg font-bold text-foreground">{meta.shortName}</h2>
+                                                <p className="text-xs text-foreground-muted line-clamp-2 mt-0.5">
+                                                    {meta.tagline}
+                                                </p>
+                                                <div className="mt-3 flex flex-wrap gap-2 text-[10px] font-semibold">
+                                                    <span className="rounded-full bg-background/80 border border-border px-2 py-0.5 tabular-nums">
+                                                        {documentCount} docs · {readyCount} ready
+                                                    </span>
+                                                    <span
+                                                        className={cn(
+                                                            "rounded-full px-2 py-0.5",
+                                                            healthLabel === "Ready"
+                                                                ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-400"
+                                                                : healthLabel === "Empty"
+                                                                  ? "bg-surface-2 text-foreground-muted"
+                                                                  : "bg-amber-500/15 text-amber-700 dark:text-amber-400"
+                                                        )}
+                                                    >
+                                                        {healthLabel}
+                                                    </span>
+                                                </div>
+                                            </div>
+                                            <FleetHealthRing score={healthScore} accent={meta.accent} />
                                         </div>
-
-                                        <div>
-                                            <h2 className="text-[15px] font-semibold text-foreground group-hover:text-sky-700 transition-colors">
-                                                {meta.shortName}
-                                            </h2>
-                                            <p className="text-[12.5px] text-foreground-muted mt-0.5 line-clamp-2 leading-relaxed">
-                                                {meta.tagline}
-                                            </p>
+                                        <div className="mt-4 pt-4 border-t border-border/60 flex items-center justify-between">
+                                            <span className="text-xs font-semibold text-accent">Open workspace</span>
+                                            <ArrowRight
+                                                size={16}
+                                                className="text-foreground-muted group-hover:text-accent transition-colors"
+                                            />
                                         </div>
-
-                                        {/* Real tool pills */}
-                                        <div className="flex flex-wrap gap-1.5 pt-0.5">
-                                            {topTools.map((t) => (
-                                                <span
-                                                    key={t.providerId}
-                                                    className="inline-flex items-center gap-1.5 rounded-md border border-border bg-background px-2 py-0.5 text-[10.5px] font-medium text-foreground-muted"
-                                                >
-                                                    {t.connected && (
-                                                        <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
-                                                    )}
-                                                    {t.shortName}
-                                                </span>
-                                            ))}
+                                    </Link>
+                                    {power && (
+                                        <div className="relative px-5 pb-4 flex gap-2">
+                                            <Link
+                                                href={`${agentChatPath(agentId)}&q=${encodeURIComponent(power.prompt)}`}
+                                                onClick={(e) => e.stopPropagation()}
+                                                className="flex-1 text-center rounded-lg border border-border bg-background/60 py-1.5 text-[10px] font-semibold hover:border-accent/40"
+                                            >
+                                                {power.label}
+                                            </Link>
+                                            <Link
+                                                href={`${agentWorkspacePath(agentId)}?tab=reports`}
+                                                className="rounded-lg border border-border bg-background/60 px-3 py-1.5 text-[10px] font-semibold hover:border-accent/40"
+                                            >
+                                                Reports
+                                            </Link>
                                         </div>
-                                    </div>
-
-                                    {/* Real non-zero status footer */}
-                                    <div className="mt-5 pt-3.5 border-t border-border/70 flex items-center justify-between gap-2 text-[11.5px]">
-                                        <div className="flex items-center gap-2 text-foreground-muted tabular-nums min-w-0 truncate">
-                                            {docCount > 0 && (
-                                                <span>
-                                                    {docCount} {docCount === 1 ? "doc" : "docs"}
-                                                </span>
-                                            )}
-                                            {docCount > 0 && connectedCount > 0 && <span>·</span>}
-                                            {connectedCount > 0 && (
-                                                <span className="text-emerald-700 font-medium">
-                                                    {connectedCount} live
-                                                </span>
-                                            )}
-                                            {docCount === 0 && connectedCount === 0 && (
-                                                <span>Ready to connect</span>
-                                            )}
-                                        </div>
-                                        <span className="inline-flex items-center gap-1 font-semibold text-foreground group-hover:text-sky-600 shrink-0">
-                                            Open
-                                            <ArrowRight size={13} className="transition-transform group-hover:translate-x-0.5" />
-                                        </span>
-                                    </div>
-                                </Link>
+                                    )}
+                                </div>
                             );
                         })}
                     </div>
